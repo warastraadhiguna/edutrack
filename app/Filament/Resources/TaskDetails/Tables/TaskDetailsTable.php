@@ -6,6 +6,9 @@ use App\Models\Period;
 use App\Models\Schedule;
 use App\Models\Subject;
 use App\Models\Task;
+use App\Models\TaskDetail;
+use App\Support\TaskScore;
+use Closure;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -89,15 +92,23 @@ class TaskDetailsTable
                 TextColumn::make('task.name')->label('Name')->sortable(),
                 TextColumn::make('task.percentage')->label('Percentage'),
 
-                TextInputColumn::make('score') // atau 'score' kalau kolommu itu
+                TextInputColumn::make('score')
                     ->label('Score')
                     ->alignRight()
-                    ->rules(['nullable', 'numeric', 'min:0', 'max:100'])
-                    ->extraInputAttributes(['type' => 'number', 'step' => 'any', 'min' => '0', 'max' => '100'])
+                    ->inputMode('decimal')
+                    ->state(fn (TaskDetail $record): ?string => TaskScore::format($record->score))
+                    ->rules(['required', function (string $attribute, mixed $value, Closure $fail): void {
+                        if (TaskScore::parse($value) === null) {
+                            $fail('Masukkan nilai antara 0 dan 100. Gunakan koma atau titik untuk desimal.');
+                        }
+                    }])
+                    ->updateStateUsing(function (TaskDetail $record, mixed $state): ?string {
+                        $record->update(['score' => TaskScore::parse($state)]);
+
+                        return TaskScore::format($record->score);
+                    })
                     ->sortable()
-                    // non-superadmin: bisa melihat nilainya, tapi tidak bisa mengedit
-                    ->disabled(fn () => Auth::user()?->role?->name !== 'superadmin')
-                    ->sortable(),
+                    ->disabled(fn () => Auth::user()?->role?->name !== 'superadmin'),
                 TextColumn::make('document_link')
                     ->label('Link')
                     // tampilkan teks pendek saja

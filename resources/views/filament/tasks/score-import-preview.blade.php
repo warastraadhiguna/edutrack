@@ -9,11 +9,6 @@
             </ul>
         </div>
     @elseif ($rows !== [])
-        @php
-            $formatScore = static fn (?float $score): string => $score === null
-                ? '—'
-                : number_format($score, round($score, 1) === $score ? 1 : 2, ',', '');
-        @endphp
         <p>Periksa nama mahasiswa dan nilai baru sebelum menyimpan.</p>
         <div class="overflow-x-auto">
             <table class="w-full text-left">
@@ -31,8 +26,8 @@
                         <tr class="border-b border-gray-200 dark:border-gray-700">
                             <td class="p-2">{{ $row['nim'] }}</td>
                             <td class="p-2">{{ $row['name'] }}</td>
-                            <td class="p-2">{{ $formatScore($row['previous']) }}</td>
-                            <td class="p-2">{{ $formatScore($row['score']) }}</td>
+                            <td class="p-2">{{ \App\Support\TaskScore::format($row['previous']) ?? '—' }}</td>
+                            <td class="p-2">{{ \App\Support\TaskScore::format($row['score']) }}</td>
                             <td class="p-2">{{ match ($row['status']) {
                                 'created' => 'Buat detail',
                                 'updated' => 'Perbarui nilai',

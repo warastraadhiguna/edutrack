@@ -55,8 +55,15 @@ class BatchTaskScoreTest extends TestCase
         $this->assertEquals(8.8, $otherDetail->refresh()->score);
         $this->assertSame('https://drive.google.com/file/d/existing/view', $detail->document_link);
 
+        Livewire::test(ListTaskDetails::class)
+            ->assertTableColumnStateSet('score', '8,8', $otherDetail)
+            ->assertSeeHtml('value="8,8" x-ref="serverState"')
+            ->call('updateTableColumnState', 'score', (string) $otherDetail->id, '8,85')
+            ->assertTableColumnStateSet('score', '8,85', $otherDetail->refresh());
+        $this->assertEquals(8.85, $otherDetail->score);
+
         $result = app(BatchTaskScoreService::class)->import($superadmin, $data);
-        $this->assertSame(['updated' => 0, 'created' => 0, 'skipped' => 0, 'unchanged' => 2], $result);
+        $this->assertSame(['updated' => 1, 'created' => 0, 'skipped' => 0, 'unchanged' => 1], $result);
     }
 
     public function test_import_only_creates_missing_details_when_selected_and_accepts_an_explicit_zero(): void
