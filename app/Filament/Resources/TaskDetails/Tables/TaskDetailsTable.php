@@ -93,7 +93,7 @@ class TaskDetailsTable
                     ->label('Score')
                     ->alignRight()
                     ->rules(['nullable', 'numeric', 'min:0', 'max:100'])
-                    ->extraInputAttributes(['type' => 'number', 'step' => '1', 'min' => '0', 'max' => '100'])
+                    ->extraInputAttributes(['type' => 'number', 'step' => 'any', 'min' => '0', 'max' => '100'])
                     ->sortable()
                     // non-superadmin: bisa melihat nilainya, tapi tidak bisa mengedit
                     ->disabled(fn () => Auth::user()?->role?->name !== 'superadmin')

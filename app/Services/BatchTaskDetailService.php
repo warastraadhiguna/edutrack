@@ -28,6 +28,13 @@ class BatchTaskDetailService
             ->whereIn('schedule_id', $this->activeSchedules()->select('id')));
     }
 
+    public function tasks(int $scheduleId): Builder
+    {
+        return Task::query()
+            ->where('schedule_id', $scheduleId)
+            ->whereIn('schedule_id', $this->activeSchedules()->select('id'));
+    }
+
     /** @return array{created: int, skipped: int} */
     public function create(User $actor, array $input): array
     {
@@ -51,11 +58,7 @@ class BatchTaskDetailService
         $link = $data['document_link'] ?? '';
 
         return DB::transaction(function () use ($scheduleId, $data, $studentIds, $link): array {
-            $task = Task::query()
-                ->where('schedule_id', $scheduleId)
-                ->whereIn('schedule_id', $this->activeSchedules()->select('id'))
-                ->lockForUpdate()
-                ->find($data['task_id']);
+            $task = $this->tasks($scheduleId)->lockForUpdate()->find($data['task_id']);
 
             if ($task === null) {
                 throw ValidationException::withMessages(['task_id' => 'Pilih tugas dari jadwal pada periode aktif.']);
