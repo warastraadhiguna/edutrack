@@ -7,6 +7,14 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Backup database Edutrack
+
+Superadmin dapat memilih **Unduh Backup Database** di dashboard. SQLite menghasilkan file `.sqlite`. MySQL dan MariaDB menghasilkan file `.sql`.
+
+Untuk MySQL atau MariaDB, sediakan `mysqldump` atau `mariadb-dump` yang cocok dengan server database. Tambahkan program ke `PATH` proses PHP atau isi `DB_BACKUP_BINARY` di `.env` dengan path lengkapnya.
+
+Backup berisi skema dan data aplikasi, termasuk tautan Drive yang tersimpan. Berkas di Google Drive dikelola terpisah. Simpan hasil unduhan di lokasi dengan akses terbatas karena memuat data mahasiswa.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
