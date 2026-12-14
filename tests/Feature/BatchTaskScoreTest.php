@@ -30,7 +30,6 @@ class BatchTaskScoreTest extends TestCase
         $data = [
             'schedule_id' => $task->schedule_id,
             'task_id' => $task->id,
-            'scale' => '10',
             'score_rows' => "NIM\tCPMK1\r\n00123\t9,0\r\n00456\t8,8",
         ];
 
@@ -47,12 +46,13 @@ class BatchTaskScoreTest extends TestCase
         $preview = $wizard->getChildSchema()->getComponents()[1]->getChildSchema()->toHtml();
         $this->assertStringContainsString('Perbarui nilai', $preview);
         $this->assertStringContainsString(e($student->name), $preview);
-        $this->assertStringContainsString('>88<', $preview);
+        $this->assertStringContainsString('>9,0<', $preview);
+        $this->assertStringContainsString('>8,8<', $preview);
 
         $page->callMountedAction()->assertHasNoActionErrors();
 
-        $this->assertEquals(90, $detail->refresh()->score);
-        $this->assertEquals(88, $otherDetail->refresh()->score);
+        $this->assertEquals(9, $detail->refresh()->score);
+        $this->assertEquals(8.8, $otherDetail->refresh()->score);
         $this->assertSame('https://drive.google.com/file/d/existing/view', $detail->document_link);
 
         $result = app(BatchTaskScoreService::class)->import($superadmin, $data);
@@ -68,7 +68,6 @@ class BatchTaskScoreTest extends TestCase
         $data = [
             'schedule_id' => $task->schedule_id,
             'task_id' => $task->id,
-            'scale' => 100,
             'score_rows' => "00123;0\n00456;95.25",
         ];
 
@@ -93,13 +92,12 @@ class BatchTaskScoreTest extends TestCase
         foreach ([
             "00123\t9\n00999\t8",
             "00123\t9\n00123\t8",
-            "00123\t9\n00456\t11",
+            "00123\t9\n00456\t101",
         ] as $rows) {
             try {
                 $service->import($superadmin, [
                     'schedule_id' => $task->schedule_id,
                     'task_id' => $task->id,
-                    'scale' => 10,
                     'score_rows' => $rows,
                 ]);
                 $this->fail('Invalid rows were accepted.');

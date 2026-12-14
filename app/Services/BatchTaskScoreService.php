@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class BatchTaskScoreService
@@ -60,7 +59,6 @@ class BatchTaskScoreService
         $data = Validator::make($input, [
             'schedule_id' => ['required', 'integer'],
             'task_id' => ['required', 'integer'],
-            'scale' => ['required', Rule::in([10, 100])],
             'score_rows' => ['required', 'string', 'max:50000'],
             'create_missing' => ['nullable', 'boolean'],
         ])->validate();
@@ -79,11 +77,10 @@ class BatchTaskScoreService
             ->get(['user_id', 'score'])
             ->keyBy('user_id');
         $createMissing = (bool) ($data['create_missing'] ?? false);
-        $scale = (int) $data['scale'];
         $rows = [];
         $errors = [];
 
-        foreach ($this->parse($data['score_rows'], $scale) as $nim => $score) {
+        foreach ($this->parse($data['score_rows']) as $nim => $score) {
             $matches = $students->get($nim);
             if ($matches?->count() !== 1) {
                 $errors[] = $matches === null
@@ -117,7 +114,7 @@ class BatchTaskScoreService
         return ['task_id' => $task->id, 'rows' => $rows];
     }
 
-    private function parse(string $text, int $scale): array
+    private function parse(string $text): array
     {
         $scores = [];
         $errors = [];
@@ -154,13 +151,13 @@ class BatchTaskScoreService
             $seen[$nim] = true;
 
             $score = (float) str_replace(',', '.', $value);
-            if ($score > $scale) {
-                $errors[] = "Nilai di baris {$lineNumber} harus berada pada skala 0–{$scale}.";
+            if ($score > 100) {
+                $errors[] = "Nilai di baris {$lineNumber} harus berada antara 0 dan 100.";
 
                 continue;
             }
 
-            $scores[$nim] = round($score * (100 / $scale), 2);
+            $scores[$nim] = $score;
         }
 
         if ($errors !== [] || $scores === []) {

@@ -101,16 +101,9 @@ class ListTaskDetails extends ListRecords
             ->steps([
                 Step::make('Data nilai')->schema([
                     ...$this->taskFields($batch),
-                    Select::make('scale')
-                        ->label('Skala nilai sumber')
-                        ->options([
-                            10 => '0–10 (9,0 menjadi 90)',
-                            100 => '0–100 (90 tetap 90)',
-                        ])
-                        ->required(),
                     Textarea::make('score_rows')
                         ->label('Tempel kolom NIM dan nilai')
-                        ->helperText('Salin dua kolom dari Excel, dengan atau tanpa judul kolom. Desimal bisa ditulis 8,8 atau 8.8.')
+                        ->helperText('Salin dua kolom dari Excel, dengan atau tanpa judul. Nilai 8,8 atau 8.8 disimpan sebagai delapan koma delapan.')
                         ->placeholder("NIM\tCPMK1\n672025001\t9,0\n672025002\t8,8")
                         ->rows(8)
                         ->maxLength(50000)
@@ -126,12 +119,11 @@ class ListTaskDetails extends ListRecords
                             $data = [
                                 'schedule_id' => $get('schedule_id'),
                                 'task_id' => $get('task_id'),
-                                'scale' => $get('scale'),
                                 'score_rows' => $get('score_rows'),
                                 'create_missing' => $get('create_missing'),
                             ];
 
-                            if (blank($data['task_id']) || blank($data['scale']) || blank($data['score_rows'])) {
+                            if (blank($data['task_id']) || blank($data['score_rows'])) {
                                 return ['rows' => [], 'issues' => []];
                             }
 
