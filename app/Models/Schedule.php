@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Schedule extends Model
 {
@@ -33,5 +34,10 @@ class Schedule extends Model
     public function registrations()
     {
         return $this->hasMany(Registration::class);
+    }
+
+    public function cpmkPlan(): HasOne
+    {
+        return $this->hasOne(CpmkPlan::class);
     }
 }
