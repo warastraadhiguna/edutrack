@@ -6,12 +6,15 @@ use App\Filament\Pages\CpmkGrading;
 use App\Models\Schedule;
 use App\Models\Subject;
 use App\Models\Task;
+use App\Models\TaskDetail;
+use App\Services\BatchTaskDetailService;
 use App\Services\TaskSubmissionService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
@@ -20,6 +23,8 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class TasksTable
 {
@@ -82,9 +87,42 @@ class TasksTable
                             ->modalWidth(Width::FourExtraLarge)
                             ->modalSubmitAction(false)
                             ->modalCancelActionLabel('Close')
-                            ->modalContent(fn (Task $record) => view(
+                            ->registerModalActions([
+                                Action::make('createDetailWithoutLink')
+                                    ->label('Buat Detail Tanpa Tautan')
+                                    ->size('sm')
+                                    ->authorize(fn (): bool => Gate::allows('createForStudents', TaskDetail::class))
+                                    ->action(function (Task $record, array $arguments, $livewire): void {
+                                        try {
+                                            $result = app(BatchTaskDetailService::class)->create(auth()->user(), [
+                                                'schedule_id' => $record->schedule_id,
+                                                'task_id' => $record->id,
+                                                'student_ids' => [$arguments['student_id'] ?? null],
+                                            ]);
+                                        } catch (ValidationException $exception) {
+                                            Notification::make()
+                                                ->title('Detail tugas belum dibuat')
+                                                ->body($exception->validator->errors()->first())
+                                                ->danger()
+                                                ->send();
+
+                                            return;
+                                        }
+
+                                        $livewire->flushCachedTableRecords();
+
+                                        Notification::make()
+                                            ->title($result['created'] ? 'Detail tugas dibuat' : 'Detail tugas sudah ada')
+                                            ->success()
+                                            ->send();
+                                    }),
+                            ])
+                            ->modalContent(fn (Task $record, Action $action) => view(
                                 'filament.tasks.submission-status',
-                                app(TaskSubmissionService::class)->students($record),
+                                [
+                                    ...app(TaskSubmissionService::class)->students($record),
+                                    'createDetailAction' => $action->getModalAction('createDetailWithoutLink'),
+                                ],
                             ))
                             ->visible(fn (): bool => in_array(Auth::user()?->role?->name, ['superadmin', 'admin'], true))
                     ),

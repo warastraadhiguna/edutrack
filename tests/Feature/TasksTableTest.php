@@ -117,6 +117,35 @@ class TasksTableTest extends TestCase
         $this->assertStringContainsString($pending->name, $html);
         $this->assertStringContainsString($submitted->email, $html);
         $this->assertStringNotContainsString($outsider->name, $html);
+        $this->assertSame(1, substr_count($html, 'Buat Detail Tanpa Tautan'));
+
+        $component
+            ->call('mountAction', 'createDetailWithoutLink', ['student_id' => $pending->id])
+            ->assertActionMounted(TestAction::make('viewSubmissions')->table($task))
+            ->assertTableColumnStateSet('submission_progress', '2 / 2', TaskResource::getEloquentQuery()->findOrFail($task->id));
+
+        $this->assertDatabaseHas('task_details', [
+            'task_id' => $task->id,
+            'user_id' => $pending->id,
+            'document_link' => '',
+        ]);
+        $this->assertDatabaseHas('task_details', [
+            'task_id' => $task->id,
+            'user_id' => $submitted->id,
+            'document_link' => 'https://example.com/submission',
+        ]);
+
+        $updated = $component->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('Submitted (2)', $updated);
+        $this->assertStringContainsString('Not Submitted (0)', $updated);
+        $this->assertStringNotContainsString('Buat Detail Tanpa Tautan', $updated);
+
+        $this->actingAs(User::factory()->create(['role_id' => 2]));
+        $adminPage = Livewire::test(ListTasks::class)
+            ->mountAction(TestAction::make('viewSubmissions')->table($otherTask));
+        $adminModal = $adminPage->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('Not Submitted (1)', $adminModal);
+        $this->assertStringNotContainsString('Buat Detail Tanpa Tautan', $adminModal);
     }
 
     public function test_subject_filter_options_only_include_subjects_from_the_default_period(): void

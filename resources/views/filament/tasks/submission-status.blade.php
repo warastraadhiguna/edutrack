@@ -9,6 +9,11 @@
                     <li class="px-4 py-3">
                         <p class="text-sm font-medium text-gray-950 dark:text-white">{{ $loop->iteration }}. {{ $student->name }}</p>
                         <p class="break-all text-sm text-gray-500 dark:text-gray-400">{{ $student->email }}</p>
+                        @if ($heading === 'Not Submitted' && $createDetailAction?->isVisible())
+                            <div class="mt-2">
+                                {{ (clone $createDetailAction)->arguments(['student_id' => $student->id]) }}
+                            </div>
+                        @endif
                     </li>
                 @empty
                     <li class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">No students in this list.</li>
