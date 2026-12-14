@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Registrations\Tables;
 
+use App\Filament\Resources\Registrations\Pages\ListRegistrations;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Registration;
 use App\Models\Schedule;
@@ -133,6 +134,30 @@ class RegistrationsTable
                     ->sortable(),
             ])
             ->headerActions([
+                Action::make('applyGradeReferenceToFiltered')
+                    ->label('Grade dari Acuan untuk Hasil Filter')
+                    ->icon(Heroicon::OutlinedCalculator)
+                    ->authorize(fn (): bool => Auth::user()?->role?->name === 'superadmin')
+                    ->requiresConfirmation()
+                    ->modalHeading('Beri Grade untuk Semua Hasil Filter')
+                    ->modalDescription(function (ListRegistrations $livewire) use ($grades): string {
+                        $counts = $grades->previewBulk($livewire->getFilteredTableQuery());
+
+                        return 'Semua halaman dalam hasil filter dan pencarian akan diproses dengan acuan jadwal masing-masing. '
+                            ."{$counts['updated']} grade akan disimpan, termasuk {$counts['overwritten']} grade lama yang akan diganti. "
+                            ."{$counts['unchanged']} sudah sesuai dan {$counts['skipped']} tanpa nilai angka yang dapat dipakai akan dilewati.";
+                    })
+                    ->modalSubmitActionLabel('Simpan grade hasil filter')
+                    ->action(function (ListRegistrations $livewire) use ($grades): void {
+                        $counts = $grades->applyBulk(auth()->user(), $livewire->getFilteredTableQuery());
+                        $livewire->flushCachedTableRecords();
+
+                        Notification::make()
+                            ->title('Penilaian hasil filter selesai')
+                            ->body("{$counts['updated']} disimpan, {$counts['unchanged']} sudah sesuai, {$counts['skipped']} dilewati.")
+                            ->success()
+                            ->send();
+                    }),
                 Action::make('createDrive')
                     ->label('Create Drive')
                     ->icon(Heroicon::OutlinedFolderPlus)
