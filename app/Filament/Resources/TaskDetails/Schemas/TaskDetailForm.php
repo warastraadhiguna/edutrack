@@ -2,18 +2,17 @@
 
 namespace App\Filament\Resources\TaskDetails\Schemas;
 
-use App\Models\Period;
 use App\Models\Registration;
 use App\Models\Schedule;
 use App\Models\Task;
 use App\Models\TaskDetail;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Set;
-use Filament\Schemas\Schema;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class TaskDetailForm
@@ -24,30 +23,20 @@ class TaskDetailForm
             ->components([
             Select::make('schedule_id')
                 ->label('Schedule')
-                ->options(function () {
-                    // Ambil period default (ubah sesuai skema Anda: 'default' = 1/true)
-                    $periodId = Period::where('default', 1)->value('id');
-                    if (!$periodId) {
-                        return [];
-                    }
-
-                    $scheduleIds = Registration::where('student_user_id', Auth::id())
-                        ->pluck('schedule_id')   // << kuncinya: pluck
-                        ->filter()               // buang null
-                        ->unique()               // unik
-                        ->values()
-                        ->all();
-
-                    if (empty($scheduleIds)) {
-                        return [];
-                    }
+                ->options(function (?TaskDetail $record): array {
+                    $editingForStudent = $record !== null && Gate::allows('createForStudents', TaskDetail::class);
+                    $studentId = $editingForStudent ? $record->user_id : Auth::id();
+                    $currentScheduleId = $editingForStudent ? $record->task?->schedule_id : null;
+                    $registrations = Registration::query()->where('student_user_id', $studentId)->select('schedule_id');
 
                     return Schedule::with('subject')
-                        ->where('period_id', $periodId)
-                        ->whereIn('id', $scheduleIds)
+                        ->whereHas('period', fn (Builder $period) => $period->where('default', true))
+                        ->where(fn (Builder $schedules) => $schedules
+                            ->whereIn('id', $registrations)
+                            ->when($currentScheduleId, fn (Builder $query, int $id) => $query->orWhere('id', $id)))
                         ->get()
-                        ->mapWithKeys(fn ($s) => [
-                            $s->id => ($s->subject?->code ?? '—') . ' — ' . ($s->subject?->name ?? 'Tanpa Nama'),
+                        ->mapWithKeys(fn (Schedule $schedule): array => [
+                            $schedule->id => ($schedule->subject?->code ?? '—').' — '.($schedule->subject?->name ?? 'Tanpa Nama'),
                         ])
                         ->toArray();
                 })
@@ -66,20 +55,22 @@ class TaskDetailForm
                 ),
                 Select::make('task_id')
                 ->label('Task')
-                ->options(function (callable $get) {
+                ->options(function (callable $get, ?TaskDetail $record): array {
                     $scheduleId = $get('schedule_id');
                     if (! $scheduleId) {
                         return [];
                     }
 
+                    $currentTaskId = $record !== null && Gate::allows('createForStudents', TaskDetail::class)
+                        ? $record->task_id
+                        : null;
+
                     return Task::query()
                         ->where('schedule_id', $scheduleId)
-                        ->where('index', '>', 0)
-                        ->orderBy('index') // urutkan sesuai kebutuhanmu
-                        ->get()
-                        ->mapWithKeys(fn ($t) => [
-                            $t->id => sprintf('%s', $t->name),
-                        ])
+                        ->where(fn (Builder $tasks) => $tasks->where('index', '>', 0)
+                            ->when($currentTaskId, fn (Builder $query, int $id) => $query->orWhere('id', $id)))
+                        ->orderBy('index')
+                        ->pluck('name', 'id')
                         ->toArray();
                 })
                 ->disabled(fn (callable $get) => blank($get('schedule_id')))
@@ -105,7 +96,10 @@ class TaskDetailForm
                     'exists' => 'Task is invalid for the selected schedule.',
                     'unique' => 'Data has been entered (same combination of User & Task).',
                 ]),
-                TextInput::make('document_link')->label('Document Link')->required()
+                TextInput::make('document_link')->label('Document Link')
+                ->required(fn (?TaskDetail $record): bool => $record === null
+                    || filled($record->document_link)
+                    || ! Gate::allows('createForStudents', TaskDetail::class))
                 ->validationMessages([
                     'url' => 'URL Format invalid.',
                 ])

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\TaskDetails\Pages\EditTaskDetail;
 use App\Filament\Resources\TaskDetails\Tables\TaskDetailsTable;
 use App\Filament\Resources\TaskDetails\TaskDetailResource;
 use App\Models\Period;
@@ -11,11 +12,42 @@ use App\Models\Task;
 use App\Models\TaskDetail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class TaskDetailResourceTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_superadmin_edit_displays_the_saved_task_name_even_when_student_submissions_are_closed(): void
+    {
+        $this->actingAs(User::query()->findOrFail(1));
+        $student = User::factory()->create(['role_id' => 3]);
+        $period = Period::query()->create(['name' => 'Current Period', 'default' => true]);
+        $subject = Subject::query()->create(['code' => 'TC613B', 'name' => 'Pemrograman Berorientasi Obyek']);
+        $schedule = Schedule::query()->create(['period_id' => $period->id, 'subject_id' => $subject->id]);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Asistensi Class dan Object', 'index' => 0]);
+        $detail = TaskDetail::query()->create([
+            'user_id' => $student->id,
+            'task_id' => $task->id,
+            'document_link' => '',
+            'score' => 8.8,
+        ]);
+
+        Livewire::test(EditTaskDetail::class, ['record' => $detail->getRouteKey()])
+            ->assertFormSet(['schedule_id' => $schedule->id, 'task_id' => $task->id])
+            ->assertSee($subject->name)
+            ->assertSee($task->name)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('task_details', [
+            'id' => $detail->id,
+            'task_id' => $task->id,
+            'document_link' => '',
+            'score' => 8.8,
+        ]);
+    }
 
     public function test_superadmin_only_sees_task_details_from_the_default_period(): void
     {
