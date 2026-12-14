@@ -27,4 +27,22 @@ class CpmkPlan extends Model
     {
         return $this->hasMany(CpmkScore::class);
     }
+
+    /** @return list<string> */
+    public function codesForTask(int $taskId): array
+    {
+        $codes = [];
+
+        foreach ($this->outcomes as $outcome) {
+            foreach ($outcome['assessments'] as $assessment) {
+                if (in_array($taskId, $assessment['task_ids'] ?? [], true)) {
+                    $codes[] = $outcome['code'];
+
+                    break;
+                }
+            }
+        }
+
+        return $codes;
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Tasks\Tables;
 
+use App\Filament\Pages\CpmkGrading;
 use App\Models\Schedule;
 use App\Models\Subject;
 use App\Models\Task;
@@ -57,6 +58,15 @@ class TasksTable
                     ])
                     ->listWithLineBreaks()
                     ->wrap(),
+                TextColumn::make('cpmk_codes')
+                    ->label('CPMK')
+                    ->state(fn (Task $record): array => $record->schedule?->cpmkPlan?->codesForTask($record->id) ?? [])
+                    ->badge()
+                    ->listWithLineBreaks()
+                    ->placeholder('Belum ditautkan')
+                    ->url(fn (Task $record, mixed $state): ?string => filled($state)
+                        ? CpmkGrading::getUrl(['schedule' => $record->schedule_id])
+                        : null),
                 TextColumn::make('submission_progress')
                     ->label('Submitted')
                     ->state(fn ($record): string => sprintf(

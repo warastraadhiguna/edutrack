@@ -38,6 +38,13 @@ class CpmkGrading extends Page
 
     public array $grades = [];
 
+    public function mount(): void
+    {
+        $this->scheduleId = filter_var(request()->query('schedule'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1],
+        ]) ?: null;
+    }
+
     public static function canAccess(): bool
     {
         $user = auth()->user();

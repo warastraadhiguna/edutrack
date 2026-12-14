@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\CpmkGrading;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Filament\Resources\Tasks\Tables\TasksTable;
 use App\Filament\Resources\Tasks\TaskResource;
@@ -12,6 +13,7 @@ use App\Models\Subject;
 use App\Models\Task;
 use App\Models\TaskDetail;
 use App\Models\User;
+use App\Services\CpmkGradingService;
 use App\Services\TaskSubmissionService;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,6 +23,41 @@ use Tests\TestCase;
 class TasksTableTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_tasks_display_linked_cpmk_codes_and_open_the_matching_grading_schedule(): void
+    {
+        $superadmin = User::query()->findOrFail(1);
+        $this->actingAs($superadmin);
+        $period = Period::query()->create(['name' => 'Active', 'default' => true]);
+        $schedule = Schedule::query()->create(['period_id' => $period->id]);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas pemetaan']);
+        $unlinked = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas tanpa pemetaan']);
+
+        $assessment = [
+            'name' => 'Latihan Java',
+            'lecturer_weight' => 25,
+            'assistant_weight' => 0,
+            'task_ids' => [$task->id],
+        ];
+        app(CpmkGradingService::class)->configure($superadmin, $schedule, [
+            'outcomes' => [
+                ['code' => 'CPMK1', 'weight' => 50, 'assessments' => [$assessment, $assessment]],
+                ['code' => 'CPMK2', 'weight' => 50, 'assessments' => [[...$assessment, 'lecturer_weight' => 50]]],
+            ],
+        ]);
+
+        $url = CpmkGrading::getUrl(['schedule' => $schedule->id], panel: 'admin');
+        Livewire::test(ListTasks::class)
+            ->assertTableColumnStateSet('cpmk_codes', ['CPMK1', 'CPMK2'], $task->id)
+            ->assertTableColumnStateSet('cpmk_codes', null, $unlinked->id)
+            ->assertSee('Belum ditautkan')
+            ->assertSeeHtml('href="'.$url.'"');
+
+        Livewire::withQueryParams(['schedule' => (string) $schedule->id])
+            ->test(CpmkGrading::class)
+            ->assertSet('scheduleId', $schedule->id)
+            ->assertSee('Rekap nilai CPMK');
+    }
 
     public function test_submitted_column_opens_lists_for_registered_students_and_the_selected_task(): void
     {

@@ -40,6 +40,7 @@ class TaskResource extends Resource
                     ->select('student_user_id')
                     ->whereColumn('registrations.schedule_id', 'tasks.schedule_id'))])
             ->with([
+                'schedule.cpmkPlan:id,schedule_id,outcomes',
                 'schedule' => fn ($query) => $query->withCount([
                     'registrations' => fn (Builder $query) => $query
                         ->select(DB::raw('count(distinct registrations.student_user_id)')),
