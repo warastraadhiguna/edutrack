@@ -22,6 +22,14 @@ class SchedulesTable
                 TextColumn::make('subject.code')->label('Code')->searchable(),
                 TextColumn::make('subject.name')->label('Subject')->searchable(),
                 TextColumn::make('note')->label('Note'),
+                TextColumn::make('rps_url')
+                    ->label('RPS')
+                    ->placeholder('-')
+                    ->formatStateUsing(fn (): string => 'Buka RPS')
+                    ->url(fn (Schedule $record): ?string => $record->rps_url)
+                    ->openUrlInNewTab()
+                    ->icon(Heroicon::OutlinedDocumentText)
+                    ->color('primary'),
                 TextColumn::make('drive_location')
                     ->label('Google Drive')
                     ->formatStateUsing(fn (?string $state): string => filled($state) ? 'Open folder' : '-')

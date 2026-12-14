@@ -81,6 +81,33 @@ class StudentSubjectsWidgetTest extends TestCase
             ->assertSee($driveLocation, escape: false);
     }
 
+    public function test_it_displays_rps_links_for_the_students_own_enrolled_schedules(): void
+    {
+        $student = User::factory()->create(['role_id' => 3]);
+        $other = User::factory()->create(['role_id' => 3]);
+        $creator = User::query()->findOrFail(1);
+        $activePeriod = Period::query()->create(['name' => 'Ganjil', 'default' => true]);
+        $pastPeriod = Period::query()->create(['name' => 'Genap']);
+        $active = $this->createRegistration($student, $creator, $activePeriod, 'PBO');
+        $past = $this->createRegistration($student, $creator, $pastPeriod, 'PBO');
+        $otherRegistration = $this->createRegistration($other, $creator, $activePeriod, 'Basis Data');
+
+        $activeRps = 'https://drive.google.com/file/d/active-rps/view';
+        $pastRps = 'https://drive.google.com/file/d/past-rps/view';
+        $otherRps = 'https://drive.google.com/file/d/other-rps/view';
+
+        $active->schedule->update(['rps_url' => $activeRps]);
+        $past->schedule->update(['subject_id' => $active->schedule->subject_id, 'rps_url' => $pastRps]);
+        $otherRegistration->schedule->update(['rps_url' => $otherRps]);
+
+        $this->actingAs($student);
+
+        Livewire::test(StudentSubjectsWidget::class)
+            ->assertSee('href="'.$activeRps.'"', escape: false)
+            ->assertSee('href="'.$pastRps.'"', escape: false)
+            ->assertDontSee($otherRps, escape: false);
+    }
+
     private function createRegistration(User $student, User $creator, Period $period, string $subjectName): Registration
     {
         $subject = Subject::query()->create([

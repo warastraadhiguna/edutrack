@@ -41,6 +41,13 @@ class ScheduleForm
                     ->helperText('Main Google Drive folder for all course materials and assignments.')
                     ->url()
                     ->maxLength(2048),
+                TextInput::make('rps_url')
+                    ->label('Tautan RPS')
+                    ->placeholder('https://drive.google.com/file/d/...')
+                    ->url()
+                    ->regex('~\Ahttps://(?:drive|docs)\.google\.com/~i')
+                    ->validationMessages(['regex' => 'Gunakan tautan HTTPS dari Google Drive atau Google Docs.'])
+                    ->maxLength(2048),
                 Hidden::make('period_id')
                     ->default(Period::where('default', '1')->first()->id),
                 Hidden::make('user_id')

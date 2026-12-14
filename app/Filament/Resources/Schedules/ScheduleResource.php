@@ -14,7 +14,6 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
 
 class ScheduleResource extends Resource
 {
@@ -56,10 +55,5 @@ class ScheduleResource extends Resource
             'create' => CreateSchedule::route('/create'),
             'edit' => EditSchedule::route('/{record}/edit'),
         ];
-    }
-
-    public static function canViewAny(): bool
-    {
-        return Auth::user()->role->name === 'superadmin'; // ✅ Hanya admin yang bisa melihat
     }
 }

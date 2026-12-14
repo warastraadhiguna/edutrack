@@ -12,6 +12,7 @@ class Schedule extends Model
         'period_id',
         'note',
         'drive_location',
+        'rps_url',
     ];
 
     public function user()

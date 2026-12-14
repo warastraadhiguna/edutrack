@@ -42,6 +42,14 @@ class StudentSubjectsWidget extends TableWidget
                 TextColumn::make('schedule.subject.name')
                     ->label('Nama Subject')
                     ->formatStateUsing(fn (?string $state): string => $state ?: '-'),
+                TextColumn::make('schedule.rps_url')
+                    ->label('RPS')
+                    ->placeholder('-')
+                    ->formatStateUsing(fn (): string => 'Buka RPS')
+                    ->url(fn (Registration $record): ?string => $record->schedule?->rps_url)
+                    ->openUrlInNewTab()
+                    ->icon(Heroicon::OutlinedDocumentText)
+                    ->color('primary'),
                 TextColumn::make('drive_location')
                     ->label('Folder')
                     ->formatStateUsing(fn (?string $state): string => filled($state) ? 'Open Folder' : '-')
