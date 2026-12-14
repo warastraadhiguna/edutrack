@@ -32,6 +32,11 @@ class TaskDetailPolicy
         return true;
     }
 
+    public function createForStudents(User $user): bool
+    {
+        return $user->role?->name === 'superadmin';
+    }
+
     /**
      * Determine whether the user can update the model.
      */
