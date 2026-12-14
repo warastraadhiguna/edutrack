@@ -39,12 +39,11 @@ class CpmkGradingTest extends TestCase
         $this->assertSame([$task->id], $outcomes[1]['assessments'][2]['task_ids']);
     }
 
-    public function test_graders_save_their_own_component_and_recap_distinguishes_zero_from_missing(): void
+    public function test_admin_grades_both_components_without_an_assignment_and_recap_distinguishes_zero_from_missing(): void
     {
         $schedule = $this->schedule();
         $superadmin = User::query()->findOrFail(1);
-        $lecturer = User::factory()->create(['role_id' => 2]);
-        $assistant = User::factory()->create(['role_id' => 3]);
+        $admin = User::factory()->create(['role_id' => 2]);
         $student = User::factory()->create(['role_id' => 3, 'email' => '672025001@student.uksw.edu']);
         Registration::query()->create(['schedule_id' => $schedule->id, 'student_user_id' => $student->id]);
         $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas8-tts']);
@@ -56,30 +55,28 @@ class CpmkGradingTest extends TestCase
         ]);
         $grading = app(CpmkGradingService::class);
         $grading->configure($superadmin, $schedule, [
-            'lecturer_id' => $lecturer->id,
-            'assistant_id' => $assistant->id,
             'outcomes' => app(CpmkPboTemplate::class)->outcomes($schedule),
         ]);
         $plan = $schedule->cpmkPlan()->firstOrFail();
-        $other = User::factory()->create(['role_id' => 2]);
-        $this->actingAs($other);
+        $this->actingAs($student);
         $this->assertFalse(CpmkGrading::canAccess());
-        $this->actingAs($assistant);
+        $this->actingAs($admin);
         $this->assertTrue(CpmkGrading::canAccess());
 
         $lecturerMarks = [];
         $assistantMarks = [];
         foreach ($plan->outcomes as $outcome) {
             foreach ($outcome['assessments'] as $assessment) {
-                $lecturerMarks[$assessment['key']] = ['lecturer' => 80, 'assistant' => 45];
-                $assistantMarks[$assessment['key']] = ['lecturer' => 1, 'assistant' => 90];
+                $lecturerMarks[$assessment['key']] = ['lecturer' => 80];
+                $assistantMarks[$assessment['key']] = ['assistant' => 90];
             }
         }
 
         Livewire::test(CpmkGrading::class)
             ->set('scheduleId', $schedule->id)
             ->set('studentId', $student->id)
-            ->assertDontSee('Rekap nilai CPMK')
+            ->assertSee('Rekap nilai CPMK')
+            ->assertDontSee('Atur CPMK')
             ->set('grades', $assistantMarks)
             ->call('saveGrades')
             ->assertHasNoErrors();
@@ -89,30 +86,29 @@ class CpmkGradingTest extends TestCase
         $this->assertNull($row['final']);
 
         $midterm = $plan->outcomes[1]['assessments'][2]['key'];
-        $this->actingAs($lecturer);
         Livewire::test(CpmkGrading::class)
             ->set('scheduleId', $schedule->id)
             ->set('studentId', $student->id)
             ->callAction('copyTaskScores')
             ->assertSet("grades.{$midterm}.lecturer", 77.0)
-            ->assertDontSeeHtml('wire:model="grades.'.$midterm.'.assistant"')
+            ->assertSeeHtml('wire:model="grades.'.$midterm.'.assistant"')
             ->callAction('finalize')
             ->assertHasErrors('grading');
         $this->assertNull($plan->scores()->where('assessment_key', $midterm)->value('lecturer_score'));
 
         $firstKey = array_key_first($lecturerMarks);
         $lecturerMarks[$firstKey]['lecturer'] = 0;
-        $grading->saveScores($lecturer, $plan, $student->id, $lecturerMarks);
+        $grading->saveScores($admin, $plan, $student->id, $lecturerMarks);
         $row = $grading->recap($plan)->first();
         $this->assertSame(0.0, (float) $plan->scores()->where('assessment_key', $firstKey)->value('lecturer_score'));
         $this->assertSame(['lecturer' => 80.0, 'assistant' => 90.0, 'combined' => 82.5], $row['outcomes']['CPMKTC6132']);
         $this->assertSame(81.4, $row['final']);
 
-        $grading->finalize($lecturer, $plan);
+        $grading->finalize($admin, $plan);
         $plan->refresh();
         $this->assertNotNull($plan->finalized_at);
 
-        $response = app(CpmkExportService::class)->download($lecturer, $plan, $grading);
+        $response = app(CpmkExportService::class)->download($admin, $plan, $grading);
         $path = $response->getFile()->getPathname();
         try {
             $zip = new ZipArchive;
@@ -127,7 +123,7 @@ class CpmkGradingTest extends TestCase
         }
 
         $this->expectException(HttpException::class);
-        $grading->saveScores($assistant, $plan, $student->id, $assistantMarks);
+        $grading->saveScores($admin, $plan, $student->id, $assistantMarks);
     }
 
     public function test_superadmin_configures_a_plan_from_the_page_and_invalid_weights_are_rejected(): void
@@ -138,7 +134,10 @@ class CpmkGradingTest extends TestCase
 
         Livewire::test(CpmkGrading::class)
             ->set('scheduleId', $schedule->id)
-            ->callAction('configure')
+            ->mountAction('configure')
+            ->assertDontSeeHtml('.lecturer_id')
+            ->assertDontSeeHtml('.assistant_id')
+            ->callMountedAction()
             ->assertHasNoActionErrors()
             ->assertSee('Rekap nilai CPMK');
 

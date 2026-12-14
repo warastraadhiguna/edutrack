@@ -8,14 +8,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CpmkPlan extends Model
 {
-    protected $fillable = ['lecturer_id', 'assistant_id', 'outcomes', 'finalized_at'];
+    protected $fillable = ['outcomes', 'finalized_at'];
 
     protected function casts(): array
     {
         return [
             'outcomes' => 'array',
-            'lecturer_id' => 'integer',
-            'assistant_id' => 'integer',
             'finalized_at' => 'datetime',
         ];
     }

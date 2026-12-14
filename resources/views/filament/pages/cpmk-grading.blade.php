@@ -44,7 +44,12 @@
     @enderror
 
     @if ($this->schedule && ! $plan)
-        <p class="text-sm">Belum ada pengaturan CPMK. Gunakan <strong>Atur CPMK</strong> untuk mengisi bobot dan penilai.</p>
+        <p class="text-sm">
+            Belum ada pengaturan CPMK.
+            @if ($canConfigure)
+                Gunakan <strong>Atur CPMK</strong> untuk mengisi bobot dan asesmen.
+            @endif
+        </p>
     @elseif ($plan)
         @if ($plan->finalized_at)
             <p class="text-sm font-medium">Status nilai: Final</p>
@@ -60,7 +65,7 @@
                             @foreach ($outcome['assessments'] as $assessment)
                                 @php
                                     $visibleComponents = array_filter(
-                                        $canReview ? ['lecturer', 'assistant'] : $components,
+                                        $components,
                                         fn ($graderType) => $assessment[$graderType.'_weight'] > 0,
                                     );
                                     $linkedTasks = $tasks->only($assessment['task_ids'])->values()->implode(', ');
@@ -78,13 +83,13 @@
                                         @foreach ($visibleComponents as $graderType)
                                             <label class="grid gap-1 text-sm">
                                                 {{ $graderType === 'lecturer' ? 'Dosen' : 'Asisten' }} · {{ $assessment[$graderType.'_weight'] }}%
-                                                @if (! $plan->finalized_at && in_array($graderType, $components, true))
+                                                @if (! $plan->finalized_at)
                                                     <x-filament::input.wrapper>
                                                         <x-filament::input type="number" min="0" max="100" step="0.01"
                                                             wire:model="grades.{{ $assessment['key'] }}.{{ $graderType }}" />
                                                     </x-filament::input.wrapper>
                                                 @else
-                                                    <span>{{ $grades[$assessment['key']][$graderType] ?? ($graderType === 'assistant' ? $reviewScores->get($assessment['key']) : null) ?? 'Belum diisi' }}</span>
+                                                    <span>{{ $grades[$assessment['key']][$graderType] ?? 'Belum diisi' }}</span>
                                                 @endif
                                             </label>
                                         @endforeach
@@ -105,44 +110,42 @@
             </form>
         @endif
 
-        @if ($canReview)
-            <x-filament::section>
-                <x-slot name="heading">Rekap nilai CPMK</x-slot>
+        <x-filament::section>
+            <x-slot name="heading">Rekap nilai CPMK</x-slot>
 
-                @if ($recap->isEmpty())
-                    <p class="text-sm">Belum ada mahasiswa yang terdaftar.</p>
-                @else
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-sm">
-                            <thead>
-                                <tr class="border-b border-gray-200 text-left dark:border-gray-700">
-                                    <th scope="col" class="p-2">Mahasiswa</th>
-                                    @foreach ($plan->outcomes as $outcome)
-                                        <th scope="col" class="p-2">{{ $outcome['code'] }} · {{ $outcome['weight'] }}%</th>
-                                    @endforeach
-                                    <th scope="col" class="p-2">Nilai akhir</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($recap as $row)
-                                    <tr class="border-b border-gray-200 align-top dark:border-gray-700" wire:key="cpmk-recap-{{ $row['student']->id }}">
-                                        <th scope="row" class="p-2 text-left font-medium">{{ $row['student']->name }}</th>
-                                        @foreach ($row['outcomes'] as $result)
-                                            <td class="p-2">
-                                                <strong>{{ $result['combined'] ?? 'Belum lengkap' }}</strong>
-                                                <div class="whitespace-nowrap text-xs text-gray-600 dark:text-gray-400">
-                                                    Dosen {{ $result['lecturer'] ?? '—' }} · Asisten {{ $result['assistant'] ?? '—' }}
-                                                </div>
-                                            </td>
-                                        @endforeach
-                                        <td class="p-2 font-medium">{{ $row['final'] ?? 'Belum lengkap' }}</td>
-                                    </tr>
+            @if ($recap->isEmpty())
+                <p class="text-sm">Belum ada mahasiswa yang terdaftar.</p>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 text-left dark:border-gray-700">
+                                <th scope="col" class="p-2">Mahasiswa</th>
+                                @foreach ($plan->outcomes as $outcome)
+                                    <th scope="col" class="p-2">{{ $outcome['code'] }} · {{ $outcome['weight'] }}%</th>
                                 @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
-            </x-filament::section>
-        @endif
+                                <th scope="col" class="p-2">Nilai akhir</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($recap as $row)
+                                <tr class="border-b border-gray-200 align-top dark:border-gray-700" wire:key="cpmk-recap-{{ $row['student']->id }}">
+                                    <th scope="row" class="p-2 text-left font-medium">{{ $row['student']->name }}</th>
+                                    @foreach ($row['outcomes'] as $result)
+                                        <td class="p-2">
+                                            <strong>{{ $result['combined'] ?? 'Belum lengkap' }}</strong>
+                                            <div class="whitespace-nowrap text-xs text-gray-600 dark:text-gray-400">
+                                                Dosen {{ $result['lecturer'] ?? '—' }} · Asisten {{ $result['assistant'] ?? '—' }}
+                                            </div>
+                                        </td>
+                                    @endforeach
+                                    <td class="p-2 font-medium">{{ $row['final'] ?? 'Belum lengkap' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </x-filament::section>
     @endif
 </x-filament-panels::page>

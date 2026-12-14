@@ -15,7 +15,7 @@ class CpmkExportService
 {
     public function download(User $user, CpmkPlan $plan, CpmkGradingService $grading): BinaryFileResponse
     {
-        abort_unless($grading->canReview($user, $plan), 403);
+        abort_unless($grading->canGrade($user), 403);
         $path = tempnam(sys_get_temp_dir(), 'edutrack-cpmk-');
         if ($path === false) {
             throw new RuntimeException('Tidak dapat membuat berkas rekap CPMK.');

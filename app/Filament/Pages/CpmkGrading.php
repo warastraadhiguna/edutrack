@@ -45,9 +45,7 @@ class CpmkGrading extends Page
             return false;
         }
 
-        $grading = app(CpmkGradingService::class);
-
-        return $grading->isSuperadmin($user) || $grading->schedules($user)->exists();
+        return app(CpmkGradingService::class)->canGrade($user);
     }
 
     #[Computed]
@@ -85,7 +83,7 @@ class CpmkGrading extends Page
 
         foreach ($plan->outcomes as $outcome) {
             foreach ($outcome['assessments'] as $assessment) {
-                foreach ($grading->editableComponents(auth()->user(), $plan) as $component) {
+                foreach (CpmkGradingService::COMPONENTS as $component) {
                     if ($assessment[$component.'_weight'] > 0) {
                         $this->grades[$assessment['key']][$component] = $scores->get($assessment['key'])?->{$component.'_score'};
                     }
@@ -118,14 +116,14 @@ class CpmkGrading extends Page
         return [
             Action::make('configure')
                 ->label('Atur CPMK')
-                ->visible(fn (): bool => $grading->isSuperadmin(auth()->user()) && $this->schedule !== null)
+                ->visible(fn (): bool => $grading->isSuperadmin(auth()->user())
+                    && $this->schedule !== null
+                    && $grading->configurationIsEditable($this->schedule->cpmkPlan))
                 ->fillForm(function (): array {
                     $schedule = $this->schedule;
                     $plan = $schedule?->cpmkPlan;
 
                     return [
-                        'lecturer_id' => $plan?->lecturer_id,
-                        'assistant_id' => $plan?->assistant_id,
                         'outcomes' => $plan?->outcomes ?? ($schedule ? app(CpmkPboTemplate::class)->outcomes($schedule) : []),
                     ];
                 })
@@ -140,7 +138,7 @@ class CpmkGrading extends Page
                 }),
             Action::make('finalize')
                 ->label('Finalisasi')
-                ->visible(fn (): bool => $this->canReviewPlan($grading) && ! $this->schedule->cpmkPlan->finalized_at)
+                ->visible(fn (): bool => $this->schedule?->cpmkPlan !== null && ! $this->schedule->cpmkPlan->finalized_at)
                 ->requiresConfirmation()
                 ->modalDescription('Nilai dikunci setelah finalisasi. Superadmin dapat membukanya kembali.')
                 ->action(function () use ($grading): void {
@@ -160,11 +158,13 @@ class CpmkGrading extends Page
             Action::make('export')
                 ->label('Unduh Excel')
                 ->icon(Heroicon::OutlinedArrowDownTray)
-                ->visible(fn (): bool => $this->canReviewPlan($grading))
+                ->visible(fn (): bool => $this->schedule?->cpmkPlan !== null)
                 ->action(fn () => app(CpmkExportService::class)->download(auth()->user(), $this->currentPlan(), $grading)),
             Action::make('copyTaskScores')
                 ->label('Salin skor tugas')
-                ->visible(fn (): bool => $this->studentId !== null && $this->canReviewPlan($grading) && ! $this->schedule->cpmkPlan->finalized_at)
+                ->visible(fn (): bool => $this->studentId !== null
+                    && $this->schedule?->cpmkPlan !== null
+                    && ! $this->schedule->cpmkPlan->finalized_at)
                 ->requiresConfirmation()
                 ->modalDescription('Gunakan jika skor tugas lama sudah berskala 0–100. Skor di atas nol dari asesmen dengan satu tugas disalin ke kolom dosen yang kosong. Periksa hasilnya sebelum menyimpan.')
                 ->action(fn () => $this->fillFromTaskScores($grading)),
@@ -174,7 +174,7 @@ class CpmkGrading extends Page
     private function fillFromTaskScores(CpmkGradingService $grading): void
     {
         $plan = $this->currentPlan();
-        abort_unless($grading->canReview(auth()->user(), $plan) && ! $plan->finalized_at, 403);
+        abort_unless($grading->canGrade(auth()->user()) && ! $plan->finalized_at, 403);
         abort_if($this->studentId === null, 404);
         $grading->students($plan)->findOrFail($this->studentId);
 
@@ -209,20 +209,8 @@ class CpmkGrading extends Page
     {
         $schedule = $this->schedule;
         abort_if($schedule === null, 404);
-        $plan = $schedule->cpmkPlan;
-        $users = User::query()->orderBy('name')->get(['id', 'name', 'email'])
-            ->mapWithKeys(fn (User $user): array => [$user->id => "{$user->name} ({$user->email})"]);
-        $fields = [
-            Select::make('lecturer_id')->label('Dosen')->options($users)->searchable(),
-            Select::make('assistant_id')->label('Asisten')->options($users)->searchable(),
-        ];
-
-        if ($plan?->finalized_at || $plan?->scores()->exists()) {
-            return $fields;
-        }
-
         $tasks = Task::query()->where('schedule_id', $schedule->id)->orderBy('id')->pluck('name', 'id');
-        $fields[] = Repeater::make('outcomes')
+        $outcomes = Repeater::make('outcomes')
             ->label('CPMK')
             ->helperText('Gunakan bobot terhadap nilai akhir. Total semua CPMK harus 100%.')
             ->required()
@@ -248,7 +236,7 @@ class CpmkGrading extends Page
             ->itemLabel(fn (array $state): ?string => $state['code'] ?? null)
             ->collapsible();
 
-        return $fields;
+        return [$outcomes];
     }
 
     protected function getViewData(): array
@@ -256,20 +244,15 @@ class CpmkGrading extends Page
         $user = auth()->user();
         $grading = app(CpmkGradingService::class);
         $plan = $this->schedule?->cpmkPlan;
-        $canReview = $plan !== null && $grading->canReview($user, $plan);
-        $reviewScores = $canReview && $this->studentId !== null
-            ? $plan->scores()->where('student_user_id', $this->studentId)->pluck('assistant_score', 'assessment_key')
-            : collect();
 
         return [
             'schedules' => $grading->schedules($user)->with(['subject', 'period'])->latest('id')->get(),
             'plan' => $plan,
             'students' => $plan ? $grading->students($plan)->get(['id', 'name', 'email']) : collect(),
             'tasks' => $plan ? Task::query()->where('schedule_id', $plan->schedule_id)->pluck('name', 'id') : collect(),
-            'components' => $plan ? $grading->editableComponents($user, $plan) : [],
-            'canReview' => $canReview,
-            'reviewScores' => $reviewScores,
-            'recap' => $canReview ? $grading->recap($plan) : collect(),
+            'components' => CpmkGradingService::COMPONENTS,
+            'canConfigure' => $grading->isSuperadmin($user),
+            'recap' => $plan ? $grading->recap($plan) : collect(),
         ];
     }
 
@@ -279,12 +262,5 @@ class CpmkGrading extends Page
         abort_if($plan === null, 404);
 
         return $plan;
-    }
-
-    private function canReviewPlan(CpmkGradingService $grading): bool
-    {
-        $plan = $this->schedule?->cpmkPlan;
-
-        return $plan !== null && $grading->canReview(auth()->user(), $plan);
     }
 }

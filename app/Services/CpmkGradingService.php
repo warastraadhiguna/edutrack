@@ -20,15 +20,10 @@ class CpmkGradingService
 
     public function schedules(User $user): Builder
     {
+        abort_unless($this->canGrade($user), 403);
+
         return Schedule::query()
-            ->whereHas('period', fn (Builder $period) => $period->where('default', true))
-            ->when(
-                ! $this->isSuperadmin($user),
-                fn (Builder $query) => $query->whereHas('cpmkPlan', fn (Builder $plan) => $plan
-                    ->where(fn (Builder $assignment) => $assignment
-                        ->where('lecturer_id', $user->id)
-                        ->orWhere('assistant_id', $user->id)))
-            );
+            ->whereHas('period', fn (Builder $period) => $period->where('default', true));
     }
 
     public function isSuperadmin(User $user): bool
@@ -36,22 +31,9 @@ class CpmkGradingService
         return $user->role?->name === 'superadmin';
     }
 
-    public function editableComponents(User $user, CpmkPlan $plan): array
+    public function canGrade(User $user): bool
     {
-        if ($this->isSuperadmin($user)) {
-            return self::COMPONENTS;
-        }
-
-        return match ($user->id) {
-            $plan->lecturer_id => ['lecturer'],
-            $plan->assistant_id => ['assistant'],
-            default => [],
-        };
-    }
-
-    public function canReview(User $user, CpmkPlan $plan): bool
-    {
-        return in_array('lecturer', $this->editableComponents($user, $plan), true);
+        return in_array($user->role?->name, ['admin', 'superadmin'], true);
     }
 
     public function students(CpmkPlan $plan): Builder
@@ -69,26 +51,16 @@ class CpmkGradingService
             $schedule = Schedule::query()->lockForUpdate()->findOrFail($schedule->id);
             $plan = $schedule->cpmkPlan()->lockForUpdate()->first();
 
-            $assignments = Validator::make($input, [
-                'lecturer_id' => ['nullable', 'integer', 'exists:users,id'],
-                'assistant_id' => ['nullable', 'integer', 'different:lecturer_id', 'exists:users,id'],
-            ], [], ['assistant_id' => 'asisten', 'lecturer_id' => 'dosen'])->validate();
-
-            $graderIds = array_filter(array_values($assignments));
-            if (Registration::query()->where('schedule_id', $schedule->id)->whereIn('student_user_id', $graderIds)->exists()) {
-                throw ValidationException::withMessages(['assistant_id' => 'Penilai tidak boleh terdaftar sebagai peserta kelas ini.']);
-            }
-
             $plan ??= $schedule->cpmkPlan()->make();
-            $plan->fill($assignments);
-
-            // Existing marks keep their original assessment keys and weights.
-            if (! $plan->finalized_at && (! $plan->exists || ! $plan->scores()->exists())) {
-                $plan->outcomes = $this->validateOutcomes($schedule, $input);
-            }
-
+            abort_unless($this->configurationIsEditable($plan), 403);
+            $plan->outcomes = $this->validateOutcomes($schedule, $input);
             $plan->save();
         }, 3);
+    }
+
+    public function configurationIsEditable(?CpmkPlan $plan): bool
+    {
+        return $plan === null || (! $plan->finalized_at && ! $plan->scores()->exists());
     }
 
     private function validateOutcomes(Schedule $schedule, array $input): array
@@ -158,10 +130,10 @@ class CpmkGradingService
 
     public function saveScores(User $user, CpmkPlan $plan, int $studentId, array $input): void
     {
-        DB::transaction(function () use ($user, $plan, $studentId, $input): void {
+        abort_unless($this->canGrade($user), 403);
+
+        DB::transaction(function () use ($plan, $studentId, $input): void {
             $plan = CpmkPlan::query()->lockForUpdate()->findOrFail($plan->id);
-            $components = $this->editableComponents($user, $plan);
-            abort_if($components === [], 403);
             abort_if($plan->finalized_at, 403);
             $this->students($plan)->findOrFail($studentId);
 
@@ -170,7 +142,7 @@ class CpmkGradingService
             foreach ($plan->outcomes as $outcome) {
                 foreach ($outcome['assessments'] as $assessment) {
                     $assessmentKeys[] = $assessment['key'];
-                    foreach ($components as $component) {
+                    foreach (self::COMPONENTS as $component) {
                         if ($assessment[$component.'_weight'] > 0) {
                             $rules[$assessment['key'].'.'.$component] = ['nullable', 'numeric', 'decimal:0,2', 'between:0,100'];
                         }
@@ -258,9 +230,10 @@ class CpmkGradingService
 
     public function finalize(User $user, CpmkPlan $plan): void
     {
-        DB::transaction(function () use ($user, $plan): void {
+        abort_unless($this->canGrade($user), 403);
+
+        DB::transaction(function () use ($plan): void {
             $plan = CpmkPlan::query()->lockForUpdate()->findOrFail($plan->id);
-            abort_unless($this->canReview($user, $plan), 403);
 
             $rows = $this->recap($plan);
             if ($rows->isEmpty() || $rows->contains(fn (array $row): bool => $row['final'] === null)) {
