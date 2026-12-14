@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Registrations\Tables;
 
+use App\Filament\Resources\Registrations\RegistrationResource;
+use App\Models\Registration;
 use App\Models\Schedule;
 use App\Models\Subject;
 use App\Models\Task;
@@ -9,13 +11,19 @@ use App\Models\TaskDetail;
 use App\Models\User;
 use App\Services\RegistrationDriveService;
 use App\Services\RegistrationExportService;
+use App\Services\RegistrationGradeService;
+use App\Support\TaskScore;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\TextInputColumn;
@@ -46,6 +54,8 @@ class RegistrationsTable
 
     public static function configure(Table $table): Table
     {
+        $grades = app(RegistrationGradeService::class);
+
         return $table
             ->persistFiltersInSession()
             ->persistSearchInSession()
@@ -106,25 +116,13 @@ class RegistrationsTable
                 TextColumn::make('total_score')
                     ->label('Total Score')
                     ->alignRight()
-                    ->state(function ($record) {
-                        $studentId = $record->student_user_id ?? null;
-                        $scheduleId = $record->schedule_id ?? null;
-
-                        if (! $studentId || ! $scheduleId) {
-                            return 0;
-                        }
-
-                        return TaskDetail::query()
-                            ->where('user_id', $studentId)
-                            ->whereHas('task', fn ($q) => $q->where('schedule_id', $scheduleId))
-                            ->sum('score') ?? 0;
-                    }),
+                    ->state(fn (Registration $record): float => $grades->taskTotal($record)),
                 TextInputColumn::make('grade')
                     ->label('Grade')
                     ->alignCenter()
                     ->rules([
                         'nullable',
-                        'regex:/^(A|AB|B|BC|C|D|E)$/i',
+                        'regex:/^(A|AB|B|BC|C|CD|D|E)$/i',
                     ])
                     ->extraInputAttributes([
                         'style' => 'text-transform: uppercase',
@@ -222,6 +220,44 @@ class RegistrationsTable
                     ->visible(fn () => Auth::user()?->role?->name === 'superadmin'),
             ])
             ->recordActions([
+                Action::make('applyGradeReference')
+                    ->label('Grade dari Acuan')
+                    ->icon(Heroicon::OutlinedCalculator)
+                    ->authorize(fn (Registration $record): bool => RegistrationResource::canEdit($record))
+                    ->modalHeading('Beri Grade dari Acuan')
+                    ->modalSubmitActionLabel('Simpan grade')
+                    ->fillForm(fn (Registration $record): array => [
+                        'numeric_score' => TaskScore::format($grades->suggestedScore($record)),
+                    ])
+                    ->schema([
+                        TextInput::make('numeric_score')
+                            ->label('Nilai angka')
+                            ->inputMode('decimal')
+                            ->placeholder('Contoh: 84,9')
+                            ->helperText('Nilai awal diambil dari nilai akhir CPMK yang sudah final atau Total Score jika tersedia. Kamu bisa memasukkan nilai dari sumber lain.')
+                            ->required()
+                            ->live(onBlur: true)
+                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                                if (TaskScore::parse($value) === null) {
+                                    $fail('Masukkan nilai antara 0 dan 100.');
+                                }
+                            }),
+                        TextEntry::make('suggested_grade')
+                            ->label('Grade berdasarkan acuan')
+                            ->state(function (Get $get) use ($grades): ?string {
+                                $score = TaskScore::parse($get('numeric_score'));
+
+                                return $score === null ? null : $grades->letter($score);
+                            })
+                            ->badge()
+                            ->placeholder('—'),
+                    ])
+                    ->action(function (Registration $record, array $data) use ($grades): void {
+                        $grade = $grades->letter(TaskScore::parse($data['numeric_score']));
+                        $record->update(['grade' => $grade]);
+
+                        Notification::make()->title("Grade {$grade} disimpan")->success()->send();
+                    }),
                 EditAction::make()
                     ->visible(fn () => Auth::user()?->role?->name === 'superadmin'),
                 DeleteAction::make()

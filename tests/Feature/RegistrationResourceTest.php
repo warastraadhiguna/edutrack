@@ -12,7 +12,10 @@ use App\Models\Subject;
 use App\Models\Task;
 use App\Models\TaskDetail;
 use App\Models\User;
+use App\Services\CpmkGradingService;
 use App\Services\RegistrationExportService;
+use App\Services\RegistrationGradeService;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -21,6 +24,83 @@ use ZipArchive;
 class RegistrationResourceTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_grade_reference_uses_exact_lower_thresholds_without_rounding(): void
+    {
+        $grades = app(RegistrationGradeService::class);
+
+        foreach ([
+            [100, 'A'], [85, 'A'], [84.99, 'AB'], [80, 'AB'], [79.9, 'B'], [75, 'B'],
+            [74.9, 'BC'], [65, 'BC'], [64.9, 'C'], [55, 'C'], [54.9, 'CD'], [45, 'CD'],
+            [44.9, 'D'], [40, 'D'], [39.99, 'E'], [0, 'E'],
+        ] as [$score, $letter]) {
+            $this->assertSame($letter, $grades->letter($score));
+        }
+    }
+
+    public function test_superadmin_can_apply_the_reference_to_total_score_or_an_entered_score(): void
+    {
+        $superadmin = User::query()->findOrFail(1);
+        $student = User::factory()->create(['role_id' => 3]);
+        [$registration] = $this->createRegistrationsForDifferentPeriods($student, $superadmin);
+        $task = Task::query()->create(['schedule_id' => $registration->schedule_id, 'name' => 'Graded task']);
+        TaskDetail::query()->create([
+            'task_id' => $task->id,
+            'user_id' => $student->id,
+            'score' => 48,
+            'document_link' => '',
+        ]);
+        $action = TestAction::make('applyGradeReference')->table($registration);
+
+        $this->actingAs($student);
+        Livewire::test(ListRegistrations::class)->assertActionHidden($action);
+
+        $this->actingAs($superadmin);
+        Livewire::test(ListRegistrations::class)
+            ->mountAction($action)
+            ->assertActionDataSet(['numeric_score' => '48,0'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+        $this->assertSame('CD', $registration->refresh()->grade);
+
+        Livewire::test(ListRegistrations::class)
+            ->callAction($action, data: ['numeric_score' => '84,9'])
+            ->assertHasNoActionErrors();
+        $this->assertSame('AB', $registration->refresh()->grade);
+
+        Livewire::test(ListRegistrations::class)
+            ->callAction($action, data: ['numeric_score' => '100,1'])
+            ->assertHasActionErrors(['numeric_score']);
+        $this->assertSame('AB', $registration->refresh()->grade);
+    }
+
+    public function test_grade_reference_suggests_the_finalized_cpmk_score_when_available(): void
+    {
+        $superadmin = User::query()->findOrFail(1);
+        $student = User::factory()->create(['role_id' => 3]);
+        [$registration] = $this->createRegistrationsForDifferentPeriods($student, $superadmin);
+        $grading = app(CpmkGradingService::class);
+        $grading->configure($superadmin, $registration->schedule, [
+            'outcomes' => [[
+                'code' => 'CPMK1',
+                'weight' => 100,
+                'assessments' => [['name' => 'Asesmen', 'lecturer_weight' => 100, 'assistant_weight' => 0]],
+            ]],
+        ]);
+        $plan = $registration->schedule->cpmkPlan()->firstOrFail();
+        $assessment = $plan->outcomes[0]['assessments'][0];
+        $grading->saveScores($superadmin, $plan, $student->id, [$assessment['key'] => ['lecturer' => 78]]);
+        $grading->finalize($superadmin, $plan);
+        $this->actingAs($superadmin);
+
+        Livewire::test(ListRegistrations::class)
+            ->mountAction(TestAction::make('applyGradeReference')->table($registration))
+            ->assertActionDataSet(['numeric_score' => '78,0'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('B', $registration->refresh()->grade);
+    }
 
     public function test_superadmin_only_sees_registrations_from_the_default_period(): void
     {
