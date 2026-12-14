@@ -20,13 +20,15 @@ class CpmkGradingService
 
     public function schedules(User $user): Builder
     {
-        return Schedule::query()->when(
-            ! $this->isSuperadmin($user),
-            fn (Builder $query) => $query->whereHas('cpmkPlan', fn (Builder $plan) => $plan
-                ->where(fn (Builder $assignment) => $assignment
-                    ->where('lecturer_id', $user->id)
-                    ->orWhere('assistant_id', $user->id)))
-        );
+        return Schedule::query()
+            ->whereHas('period', fn (Builder $period) => $period->where('default', true))
+            ->when(
+                ! $this->isSuperadmin($user),
+                fn (Builder $query) => $query->whereHas('cpmkPlan', fn (Builder $plan) => $plan
+                    ->where(fn (Builder $assignment) => $assignment
+                        ->where('lecturer_id', $user->id)
+                        ->orWhere('assistant_id', $user->id)))
+            );
     }
 
     public function isSuperadmin(User $user): bool

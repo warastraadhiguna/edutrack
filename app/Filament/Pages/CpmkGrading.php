@@ -59,7 +59,7 @@ class CpmkGrading extends Page
 
         return app(CpmkGradingService::class)->schedules(auth()->user())
             ->with(['cpmkPlan', 'subject', 'period'])
-            ->findOrFail($this->scheduleId);
+            ->find($this->scheduleId);
     }
 
     public function updatedScheduleId(): void
@@ -118,7 +118,7 @@ class CpmkGrading extends Page
         return [
             Action::make('configure')
                 ->label('Atur CPMK')
-                ->visible(fn (): bool => $this->scheduleId !== null && $grading->isSuperadmin(auth()->user()))
+                ->visible(fn (): bool => $grading->isSuperadmin(auth()->user()) && $this->schedule !== null)
                 ->fillForm(function (): array {
                     $schedule = $this->schedule;
                     $plan = $schedule?->cpmkPlan;

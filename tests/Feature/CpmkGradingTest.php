@@ -151,10 +151,30 @@ class CpmkGradingTest extends TestCase
         app(CpmkGradingService::class)->configure($superadmin, $schedule, ['outcomes' => $outcomes]);
     }
 
+    public function test_cpmk_page_lists_and_opens_only_schedules_from_the_active_period(): void
+    {
+        $activeSchedule = $this->schedule();
+        $pastPeriod = Period::query()->create(['name' => 'Semester arsip']);
+        $pastSchedule = Schedule::query()->create([
+            'subject_id' => $activeSchedule->subject_id,
+            'period_id' => $pastPeriod->id,
+        ]);
+
+        $this->actingAs(User::query()->findOrFail(1));
+
+        $page = Livewire::test(CpmkGrading::class)
+            ->assertSee('Semester 1 2026/2027')
+            ->assertDontSee('Semester arsip')
+            ->set('scheduleId', $pastSchedule->id)
+            ->assertDontSee('Atur CPMK');
+
+        $this->assertNull($page->instance()->schedule());
+    }
+
     private function schedule(): Schedule
     {
         $subject = Subject::query()->firstOrCreate(['code' => 'TC613B'], ['name' => 'Pemrograman Berorientasi Obyek']);
-        $period = Period::query()->firstOrCreate(['name' => 'Semester 1 2026/2027']);
+        $period = Period::query()->firstOrCreate(['name' => 'Semester 1 2026/2027'], ['default' => true]);
 
         return Schedule::query()->create(['subject_id' => $subject->id, 'period_id' => $period->id]);
     }

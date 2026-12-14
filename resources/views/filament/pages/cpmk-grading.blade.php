@@ -1,7 +1,7 @@
 <x-filament-panels::page>
     <div class="grid gap-4 sm:grid-cols-2">
         <label class="grid gap-1 text-sm font-medium">
-            Mata kuliah dan periode
+            Mata kuliah pada periode aktif
             <x-filament::input.wrapper>
                 <x-filament::input.select wire:model.live.number="scheduleId">
                     <option value="">Pilih jadwal</option>
@@ -35,11 +35,15 @@
         @endif
     </div>
 
+    @if ($schedules->isEmpty())
+        <p class="text-sm">Belum ada jadwal yang dapat diakses pada periode aktif.</p>
+    @endif
+
     @error('grading')
         <p class="text-sm text-danger-600 dark:text-danger-400" role="alert">{{ $message }}</p>
     @enderror
 
-    @if ($scheduleId && ! $plan)
+    @if ($this->schedule && ! $plan)
         <p class="text-sm">Belum ada pengaturan CPMK. Gunakan <strong>Atur CPMK</strong> untuk mengisi bobot dan penilai.</p>
     @elseif ($plan)
         @if ($plan->finalized_at)
