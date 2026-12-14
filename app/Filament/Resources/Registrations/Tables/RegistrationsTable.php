@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\RegistrationDriveService;
 use App\Services\RegistrationExportService;
 use App\Services\RegistrationGradeService;
+use App\Support\GradeReference;
 use App\Support\TaskScore;
 use Closure;
 use Filament\Actions\Action;
@@ -122,7 +123,7 @@ class RegistrationsTable
                     ->alignCenter()
                     ->rules([
                         'nullable',
-                        'regex:/^(A|AB|B|BC|C|CD|D|E)$/i',
+                        'regex:'.GradeReference::LETTER_PATTERN,
                     ])
                     ->extraInputAttributes([
                         'style' => 'text-transform: uppercase',
@@ -243,17 +244,19 @@ class RegistrationsTable
                                 }
                             }),
                         TextEntry::make('suggested_grade')
-                            ->label('Grade berdasarkan acuan')
-                            ->state(function (Get $get) use ($grades): ?string {
+                            ->label(fn (Registration $record): string => filled($record->schedule?->grade_reference)
+                                ? 'Grade berdasarkan acuan jadwal'
+                                : 'Grade berdasarkan acuan bawaan')
+                            ->state(function (Get $get, Registration $record) use ($grades): ?string {
                                 $score = TaskScore::parse($get('numeric_score'));
 
-                                return $score === null ? null : $grades->letter($score);
+                                return $score === null ? null : $grades->letter($score, $record->schedule);
                             })
                             ->badge()
                             ->placeholder('—'),
                     ])
                     ->action(function (Registration $record, array $data) use ($grades): void {
-                        $grade = $grades->letter(TaskScore::parse($data['numeric_score']));
+                        $grade = $grades->letter(TaskScore::parse($data['numeric_score']), $record->schedule);
                         $record->update(['grade' => $grade]);
 
                         Notification::make()->title("Grade {$grade} disimpan")->success()->send();

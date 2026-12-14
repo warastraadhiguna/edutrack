@@ -14,7 +14,13 @@ class Schedule extends Model
         'note',
         'drive_location',
         'rps_url',
+        'grade_reference',
     ];
+
+    protected function casts(): array
+    {
+        return ['grade_reference' => 'array'];
+    }
 
     public function user()
     {

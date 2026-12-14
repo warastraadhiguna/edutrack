@@ -3,25 +3,27 @@
 namespace App\Services;
 
 use App\Models\Registration;
+use App\Models\Schedule;
 use App\Models\TaskDetail;
+use App\Support\GradeReference;
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 class RegistrationGradeService
 {
     public function __construct(private readonly CpmkGradingService $grading) {}
 
-    public function letter(float $score): string
+    public function letter(float $score, ?Schedule $schedule = null): string
     {
-        return match (true) {
-            $score >= 85 => 'A',
-            $score >= 80 => 'AB',
-            $score >= 75 => 'B',
-            $score >= 65 => 'BC',
-            $score >= 55 => 'C',
-            $score >= 45 => 'CD',
-            $score >= 40 => 'D',
-            default => 'E',
-        };
+        $reference = $schedule?->grade_reference ?: GradeReference::DEFAULT;
+
+        foreach ($reference as $row) {
+            if ($score >= $row['minimum']) {
+                return $row['grade'];
+            }
+        }
+
+        throw new LogicException('Acuan grade harus mencakup nilai yang diberikan.');
     }
 
     public function taskTotal(Registration $registration): float
