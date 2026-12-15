@@ -68,6 +68,8 @@
                                         $components,
                                         fn ($graderType) => $assessment[$graderType.'_weight'] > 0,
                                     );
+                                    $hasSeparateTasks = filled($assessment['lecturer_task_ids'] ?? null)
+                                        || filled($assessment['assistant_task_ids'] ?? null);
                                     $linkedTasks = $tasks->only($assessment['task_ids'])->values()->implode(', ');
                                 @endphp
 
@@ -75,7 +77,7 @@
                                     <div class="grid gap-2 sm:grid-cols-3">
                                         <div>
                                             <p class="text-sm font-medium">{{ $assessment['name'] }}</p>
-                                            @if ($linkedTasks !== '')
+                                            @if (! $hasSeparateTasks && $linkedTasks !== '')
                                                 <p class="text-sm text-gray-600 dark:text-gray-400">{{ $linkedTasks }}</p>
                                             @endif
                                         </div>
@@ -83,6 +85,11 @@
                                         @foreach ($visibleComponents as $graderType)
                                             <label class="grid gap-1 text-sm">
                                                 {{ $graderType === 'lecturer' ? 'Dosen' : 'Asisten' }} · {{ $assessment[$graderType.'_weight'] }}%
+                                                @if (filled($assessment[$graderType.'_task_ids'] ?? null))
+                                                    <span class="text-sm text-gray-600 dark:text-gray-400">
+                                                        {{ $tasks->only($assessment[$graderType.'_task_ids'])->values()->implode(', ') }}
+                                                    </span>
+                                                @endif
                                                 @if (! $plan->finalized_at)
                                                     <x-filament::input.wrapper>
                                                         <x-filament::input type="number" min="0" max="100" step="0.01"

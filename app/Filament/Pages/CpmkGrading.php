@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\CpmkExportService;
 use App\Services\CpmkGradingService;
 use App\Services\CpmkPboTemplate;
+use App\Services\CpmkTaskMapping;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -130,7 +131,9 @@ class CpmkGrading extends Page
                     $plan = $schedule?->cpmkPlan;
 
                     return [
-                        'outcomes' => $plan?->outcomes ?? ($schedule ? app(CpmkPboTemplate::class)->outcomes($schedule) : []),
+                        'outcomes' => $plan
+                            ? app(CpmkTaskMapping::class)->suggestedOutcomes($schedule, $plan->outcomes)
+                            : ($schedule ? app(CpmkPboTemplate::class)->outcomes($schedule) : []),
                     ];
                 })
                 ->schema(fn (): array => $this->configurationSchema())
@@ -172,23 +175,32 @@ class CpmkGrading extends Page
                     && $this->schedule?->cpmkPlan !== null
                     && ! $this->schedule->cpmkPlan->finalized_at)
                 ->requiresConfirmation()
-                ->modalDescription('Gunakan jika skor tugas lama sudah berskala 0–100. Skor di atas nol dari asesmen dengan satu tugas disalin ke kolom dosen yang kosong. Periksa hasilnya sebelum menyimpan.')
+                ->modalDescription('Gunakan untuk skor tugas berskala 0–100. Untuk beberapa tugas, Edutrack menghitung rata-rata berbobot. Periksa isian Dosen sebelum menyimpan.')
                 ->action(fn () => $this->fillFromTaskScores($grading)),
             Action::make('copyClassTaskScores')
                 ->label('Salin Skor Tugas Satu Kelas')
                 ->icon(Heroicon::OutlinedClipboardDocumentList)
                 ->visible(fn (): bool => $this->schedule?->cpmkPlan !== null && ! $this->schedule->cpmkPlan->finalized_at)
                 ->modalHeading('Salin Skor Tugas ke CPMK')
-                ->modalDescription('Pilih komponen yang sesuai dengan sumber skor. Skor di atas nol dari asesmen dengan satu tugas terkait disalin apa adanya ke kolom yang kosong untuk semua mahasiswa pada jadwal ini. Gunakan jika skor sumber sudah berskala 0–100.')
+                ->modalDescription('Hanya kolom kosong yang diisi. Untuk poin berbobot, Edutrack menjumlahkan poin tiap komponen lalu mengubahnya ke skala CPMK 0–100. Pada pemetaan lama, tugas bernama Asistensi, Asisten, Asdos, atau Praktikum dipisahkan hanya jika total bobotnya cocok dengan bobot Asisten dan Dosen.')
                 ->modalSubmitActionLabel('Salin skor')
                 ->schema([
                     Select::make('component')
                         ->label('Komponen tujuan')
-                        ->options(['lecturer' => 'Dosen', 'assistant' => 'Asisten'])
+                        ->options(['lecturer' => 'Dosen', 'assistant' => 'Asisten', 'both' => 'Dosen dan Asisten'])
+                        ->required(),
+                    Select::make('mode')
+                        ->label('Format skor tugas')
+                        ->options([
+                            'score' => 'Nilai 0–100 per tugas',
+                            'points' => 'Poin berbobot, misalnya 8,8 dari 9',
+                        ])
+                        ->helperText('Untuk beberapa tugas, jumlah persentase tugas harus sama dengan bobot komponen.')
+                        ->default('score')
                         ->required(),
                 ])
                 ->action(function (array $data) use ($grading): void {
-                    $copied = $grading->copyMappedTaskScores(auth()->user(), $this->currentPlan(), $data['component']);
+                    $copied = $grading->copyMappedTaskScores(auth()->user(), $this->currentPlan(), $data['component'], $data['mode']);
                     $this->updatedStudentId();
 
                     Notification::make()
@@ -227,7 +239,8 @@ class CpmkGrading extends Page
     {
         $schedule = $this->schedule;
         abort_if($schedule === null, 404);
-        $tasks = Task::query()->where('schedule_id', $schedule->id)->orderBy('id')->pluck('name', 'id');
+        $tasks = Task::query()->where('schedule_id', $schedule->id)->orderBy('id')->get(['id', 'name', 'percentage'])
+            ->mapWithKeys(fn (Task $task): array => [$task->id => "{$task->name} ({$task->percentage}%)"]);
         $outcomes = Repeater::make('outcomes')
             ->label('CPMK')
             ->helperText('Gunakan bobot terhadap nilai akhir. Total semua CPMK harus 100%.')
@@ -240,7 +253,12 @@ class CpmkGrading extends Page
                     ->required()
                     ->schema([
                         TextInput::make('name')->label('Nama asesmen')->required()->maxLength(150),
-                        Select::make('task_ids')->label('Tugas terkait')->options($tasks)->multiple()->searchable(),
+                        Select::make('task_ids')
+                            ->label('Tugas terkait')
+                            ->helperText('Untuk sumber umum atau pemetaan lama.')
+                            ->options($tasks)->multiple()->searchable(),
+                        Select::make('lecturer_task_ids')->label('Tugas Dosen')->options($tasks)->multiple()->searchable(),
+                        Select::make('assistant_task_ids')->label('Tugas Asisten')->options($tasks)->multiple()->searchable(),
                         TextInput::make('lecturer_weight')->label('Bobot dosen (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
                         TextInput::make('assistant_weight')->label('Bobot asisten (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
                     ])

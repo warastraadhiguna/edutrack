@@ -35,7 +35,7 @@ class CpmkPlan extends Model
 
         foreach ($this->outcomes as $outcome) {
             foreach ($outcome['assessments'] as $assessment) {
-                if (in_array($taskId, $assessment['task_ids'] ?? [], true)) {
+                if (in_array($taskId, self::linkedTaskIds($assessment), true)) {
                     $codes[] = $outcome['code'];
 
                     break;
@@ -44,5 +44,14 @@ class CpmkPlan extends Model
         }
 
         return $codes;
+    }
+
+    public static function linkedTaskIds(array $assessment): array
+    {
+        return array_unique([
+            ...($assessment['task_ids'] ?? []),
+            ...($assessment['lecturer_task_ids'] ?? []),
+            ...($assessment['assistant_task_ids'] ?? []),
+        ]);
     }
 }

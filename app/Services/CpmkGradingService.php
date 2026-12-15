@@ -19,6 +19,8 @@ class CpmkGradingService
 {
     public const COMPONENTS = ['lecturer', 'assistant'];
 
+    public function __construct(private readonly CpmkTaskMapping $taskMapping) {}
+
     public function schedules(User $user): Builder
     {
         abort_unless($this->canGrade($user), 403);
@@ -67,6 +69,7 @@ class CpmkGradingService
     private function validateOutcomes(Schedule $schedule, array $input): array
     {
         $weight = ['required', 'numeric', 'decimal:0,2', 'between:0,100'];
+        $taskId = ['integer', Rule::exists('tasks', 'id')->where('schedule_id', $schedule->id)];
         $data = Validator::make($input, [
             'outcomes' => ['required', 'array', 'max:30'],
             'outcomes.*.code' => ['required', 'string', 'max:40', 'alpha_dash:ascii', 'distinct:ignore_case'],
@@ -76,10 +79,11 @@ class CpmkGradingService
             'outcomes.*.assessments.*.lecturer_weight' => $weight,
             'outcomes.*.assessments.*.assistant_weight' => $weight,
             'outcomes.*.assessments.*.task_ids' => ['nullable', 'array'],
-            'outcomes.*.assessments.*.task_ids.*' => [
-                'integer',
-                Rule::exists('tasks', 'id')->where('schedule_id', $schedule->id),
-            ],
+            'outcomes.*.assessments.*.task_ids.*' => $taskId,
+            'outcomes.*.assessments.*.lecturer_task_ids' => ['nullable', 'array'],
+            'outcomes.*.assessments.*.lecturer_task_ids.*' => $taskId,
+            'outcomes.*.assessments.*.assistant_task_ids' => ['nullable', 'array'],
+            'outcomes.*.assessments.*.assistant_task_ids.*' => $taskId,
         ])->validate();
 
         $total = 0;
@@ -99,6 +103,15 @@ class CpmkGradingService
                     throw ValidationException::withMessages(['outcomes' => "Asesmen {$assessment['name']} harus memiliki bobot."]);
                 }
 
+                $lecturerTasks = array_values(array_unique(array_map('intval', $assessment['lecturer_task_ids'] ?? [])));
+                $assistantTasks = array_values(array_unique(array_map('intval', $assessment['assistant_task_ids'] ?? [])));
+                if (array_intersect($lecturerTasks, $assistantTasks) !== []) {
+                    throw ValidationException::withMessages(['outcomes' => "Pilih tugas yang berbeda untuk Dosen dan Asisten pada {$assessment['name']}."]);
+                }
+                if (($lecturer === 0 && $lecturerTasks !== []) || ($assistant === 0 && $assistantTasks !== [])) {
+                    throw ValidationException::withMessages(['outcomes' => "Tugas pada {$assessment['name']} harus ditautkan ke komponen yang memiliki bobot."]);
+                }
+
                 $allocation += $lecturer + $assistant;
                 $assessments[] = [
                     'key' => (string) Str::uuid(),
@@ -106,6 +119,8 @@ class CpmkGradingService
                     'lecturer_weight' => $lecturer / 100,
                     'assistant_weight' => $assistant / 100,
                     'task_ids' => array_values(array_unique(array_map('intval', $assessment['task_ids'] ?? []))),
+                    'lecturer_task_ids' => $lecturerTasks,
+                    'assistant_task_ids' => $assistantTasks,
                 ];
             }
 
@@ -177,76 +192,99 @@ class CpmkGradingService
         }, 3);
     }
 
-    public function mappedTaskScores(CpmkPlan $plan, string $component, array $studentIds): Collection
+    public function mappedTaskScores(CpmkPlan $plan, string $component, array $studentIds, string $mode = 'score', bool $allowSharedLegacy = true): Collection
     {
-        $tasksByAssessment = collect($plan->outcomes)
-            ->pluck('assessments')
-            ->flatten(1)
-            ->filter(fn (array $assessment): bool => $assessment[$component.'_weight'] > 0
-                && count($assessment['task_ids']) === 1)
-            ->mapWithKeys(fn (array $assessment): array => [$assessment['key'] => $assessment['task_ids'][0]]);
-
-        if ($tasksByAssessment->isEmpty() || $studentIds === []) {
+        $sources = $this->taskMapping->sources($plan, $component, $mode, $allowSharedLegacy);
+        if ($sources->isEmpty() || $studentIds === []) {
             return collect();
         }
 
         return TaskDetail::query()
             ->whereIntegerInRaw('user_id', $studentIds)
-            ->whereIntegerInRaw('task_id', $tasksByAssessment->unique()->all())
-            ->whereHas('task', fn (Builder $tasks) => $tasks->where('schedule_id', $plan->schedule_id))
-            ->where('score', '>', 0)
+            ->whereIntegerInRaw('task_id', $sources->flatMap(fn (array $source): array => $source['tasks']->keys()->all())->unique()->all())
+            ->where('score', $mode === 'points' ? '>=' : '>', 0)
             ->where('score', '<=', 100)
             ->get(['user_id', 'task_id', 'score'])
             ->groupBy('user_id')
-            ->map(function (Collection $details) use ($tasksByAssessment): Collection {
+            ->map(function (Collection $details) use ($sources, $mode): Collection {
                 $byTask = $details->pluck('score', 'task_id');
 
-                return $tasksByAssessment
-                    ->filter(fn (int $taskId): bool => $byTask->has($taskId))
-                    ->map(fn (int $taskId): float => round((float) $byTask->get($taskId), 2));
+                return $sources
+                    ->map(fn (array $source): ?float => $this->scoreFromTasks($source, $byTask, $mode))
+                    ->filter(fn (?float $score): bool => $score !== null);
             });
     }
 
-    public function copyMappedTaskScores(User $user, CpmkPlan $plan, string $component): int
+    private function scoreFromTasks(array $source, Collection $byTask, string $mode): ?float
+    {
+        $tasks = $source['tasks'];
+        $total = 0.0;
+        foreach ($tasks as $taskId => $weight) {
+            $score = $byTask->get($taskId);
+            if ($score === null || ($mode === 'points' && $score > $weight + 0.00001)) {
+                return null;
+            }
+
+            $total += $mode === 'points' || $tasks->count() === 1 ? (float) $score : $score * $weight;
+        }
+
+        return round(match (true) {
+            $mode === 'points' => $total * 100 / $source['weight'],
+            $tasks->count() === 1 => $total,
+            default => $total / $source['weight'],
+        }, 2);
+    }
+
+    public function copyMappedTaskScores(User $user, CpmkPlan $plan, string $component, string $mode = 'score'): int
     {
         abort_unless($this->canGrade($user), 403);
-        abort_unless(in_array($component, self::COMPONENTS, true), 422);
+        abort_unless(in_array($component, [...self::COMPONENTS, 'both'], true) && in_array($mode, ['score', 'points'], true), 422);
 
-        return DB::transaction(function () use ($plan, $component): int {
+        return DB::transaction(function () use ($plan, $component, $mode): int {
             $plan = CpmkPlan::query()->lockForUpdate()->findOrFail($plan->id);
             abort_if($plan->finalized_at, 403);
             $studentIds = $this->students($plan)->pluck('id')->all();
-            $marks = $this->mappedTaskScores($plan, $component, $studentIds);
-            $field = $component.'_score';
-            $alreadyFilled = $plan->scores()
-                ->whereIntegerInRaw('student_user_id', $marks->keys()->all())
-                ->whereNotNull($field)
-                ->get(['student_user_id', 'assessment_key'])
-                ->groupBy('student_user_id')
-                ->map(fn (Collection $scores): Collection => $scores->keyBy('assessment_key'));
-            $updates = [];
+            $copied = 0;
 
-            foreach ($marks as $studentId => $scores) {
-                foreach ($scores as $key => $score) {
-                    if ($alreadyFilled->get($studentId)?->has($key)) {
-                        continue;
-                    }
-
-                    $updates[] = [
-                        'cpmk_plan_id' => $plan->id,
-                        'student_user_id' => $studentId,
-                        'assessment_key' => $key,
-                        $field => $score,
-                    ];
-                }
+            foreach ($component === 'both' ? self::COMPONENTS : [$component] as $target) {
+                $marks = $this->mappedTaskScores($plan, $target, $studentIds, $mode, allowSharedLegacy: $component !== 'both');
+                $copied += $this->storeMissingTaskScores($plan, $target.'_score', $marks);
             }
 
-            foreach (array_chunk($updates, 100) as $chunk) {
-                $plan->scores()->upsert($chunk, ['cpmk_plan_id', 'student_user_id', 'assessment_key'], [$field]);
-            }
-
-            return count($updates);
+            return $copied;
         }, 3);
+    }
+
+    private function storeMissingTaskScores(CpmkPlan $plan, string $field, Collection $marks): int
+    {
+        $alreadyFilled = $plan->scores()
+            ->whereIntegerInRaw('student_user_id', $marks->keys()->all())
+            ->whereNotNull($field)
+            ->get(['student_user_id', 'assessment_key'])
+            ->groupBy('student_user_id')
+            ->map(fn (Collection $scores): Collection => $scores->keyBy('assessment_key'));
+        $updates = [];
+
+        foreach ($marks as $studentId => $scores) {
+            foreach ($scores as $key => $score) {
+                if ($alreadyFilled->get($studentId)?->has($key)) {
+                    continue;
+                }
+
+                $updates[] = [
+                    'cpmk_plan_id' => $plan->id,
+                    'student_user_id' => $studentId,
+                    'assessment_key' => $key,
+                    $field => $score,
+                ];
+            }
+        }
+
+        foreach (array_chunk($updates, 100) as $chunk) {
+            $plan->scores()->upsert($chunk, ['cpmk_plan_id', 'student_user_id', 'assessment_key'], [$field]);
+        }
+
+        return count($updates);
     }
 
     public function recap(CpmkPlan $plan): Collection

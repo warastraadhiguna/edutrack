@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\CpmkExportService;
 use App\Services\CpmkGradingService;
 use App\Services\CpmkPboTemplate;
+use App\Services\CpmkTaskMapping;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -23,6 +24,55 @@ use ZipArchive;
 class CpmkGradingTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_multiple_weighted_tasks_can_fill_both_components_of_one_assessment(): void
+    {
+        $schedule = $this->schedule();
+        $admin = User::query()->findOrFail(1);
+        $this->actingAs($admin);
+        $student = User::factory()->create(['role_id' => 3]);
+        $missing = User::factory()->create(['role_id' => 3]);
+        foreach ([$student, $missing] as $participant) {
+            Registration::query()->create(['schedule_id' => $schedule->id, 'student_user_id' => $participant->id]);
+        }
+
+        $tasks = [];
+        foreach ([
+            ['Tugas 1', 30, 25],
+            ['Tugas 2', 40, 35],
+            ['Asistensi A', 10, 8.8],
+            ['Asistensi B', 20, 17],
+        ] as [$name, $weight, $score]) {
+            $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => $name, 'percentage' => $weight]);
+            $tasks[] = $task->id;
+            TaskDetail::query()->create(['task_id' => $task->id, 'user_id' => $student->id, 'score' => $score, 'document_link' => '']);
+        }
+        TaskDetail::query()->create(['task_id' => $tasks[0], 'user_id' => $missing->id, 'score' => 0, 'document_link' => '']);
+        TaskDetail::query()->create(['task_id' => $tasks[1], 'user_id' => $missing->id, 'score' => 35, 'document_link' => '']);
+
+        $assessment = ['name' => 'Asesmen gabungan', 'lecturer_weight' => 70, 'assistant_weight' => 30, 'task_ids' => $tasks];
+        $legacyOutcomes = [['code' => 'CPMK1', 'weight' => 100, 'assessments' => [$assessment]]];
+        $suggested = app(CpmkTaskMapping::class)->suggestedOutcomes($schedule, $legacyOutcomes);
+        $this->assertSame(array_slice($tasks, 0, 2), $suggested[0]['assessments'][0]['lecturer_task_ids']);
+        $this->assertSame(array_slice($tasks, 2), $suggested[0]['assessments'][0]['assistant_task_ids']);
+
+        $grading = app(CpmkGradingService::class);
+        $grading->configure($admin, $schedule, ['outcomes' => $legacyOutcomes]);
+        $plan = $schedule->cpmkPlan()->firstOrFail();
+        $key = $plan->outcomes[0]['assessments'][0]['key'];
+        $this->assertEquals(86, $grading->mappedTaskScores($plan, 'assistant', [$student->id], 'points')->get($student->id)->get($key));
+
+        $grading->configure($admin, $schedule, ['outcomes' => $suggested]);
+        Livewire::test(CpmkGrading::class)->set('scheduleId', $schedule->id)
+            ->callAction('copyClassTaskScores', data: ['component' => 'both', 'mode' => 'points'])
+            ->assertHasNoActionErrors();
+
+        $rows = $grading->recap($plan->refresh())->keyBy('student.id');
+        $this->assertSame(['lecturer' => 85.71, 'assistant' => 86.0, 'combined' => 85.8], $rows[$student->id]['outcomes']['CPMK1']);
+        $this->assertSame(50.0, $rows[$missing->id]['outcomes']['CPMK1']['lecturer']);
+        $this->assertNull($rows[$missing->id]['final']);
+        $this->assertDatabaseHas('task_details', ['task_id' => $tasks[2], 'user_id' => $student->id, 'score' => 8.8]);
+    }
 
     public function test_class_copy_fills_only_the_chosen_component_without_using_registration_grades(): void
     {
