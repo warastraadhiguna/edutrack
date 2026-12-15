@@ -302,6 +302,7 @@ class CpmkGradingService
         return $students->map(function (User $student) use ($plan, $scores, $taskPreview): array {
             $marks = ($scores->get($student->id) ?? collect())->keyBy('assessment_key');
             $outcomes = [];
+            $weightedOutcomes = [];
             $final = 0.0;
             $complete = true;
             $usesPreview = false;
@@ -334,10 +335,17 @@ class CpmkGradingService
 
                 $outcomeComplete = ! in_array(true, $missing, true);
                 $weightedPoints = array_sum($points);
+                $lecturerComplete = ! $missing['lecturer'] && $weights['lecturer'] > 0;
+                $assistantComplete = ! $missing['assistant'] && $weights['assistant'] > 0;
                 $outcomes[$outcome['code']] = [
-                    'lecturer' => ! $missing['lecturer'] && $weights['lecturer'] > 0 ? round($points['lecturer'] / $weights['lecturer'], 2) : null,
-                    'assistant' => ! $missing['assistant'] && $weights['assistant'] > 0 ? round($points['assistant'] / $weights['assistant'], 2) : null,
+                    'lecturer' => $lecturerComplete ? round($points['lecturer'] / $weights['lecturer'], 2) : null,
+                    'assistant' => $assistantComplete ? round($points['assistant'] / $weights['assistant'], 2) : null,
                     'combined' => $outcomeComplete ? round($weightedPoints / $outcome['weight'], 2) : null,
+                ];
+                $weightedOutcomes[$outcome['code']] = [
+                    'lecturer' => $lecturerComplete ? round($points['lecturer'] / 100, 2) : null,
+                    'assistant' => $assistantComplete ? round($points['assistant'] / 100, 2) : null,
+                    'combined' => $outcomeComplete ? round($weightedPoints / 100, 2) : null,
                 ];
 
                 $complete = $complete && $outcomeComplete;
@@ -347,6 +355,7 @@ class CpmkGradingService
             return [
                 'student' => $student,
                 'outcomes' => $outcomes,
+                'weighted_outcomes' => $weightedOutcomes,
                 'final' => $complete ? round($final, 2) : null,
                 'uses_task_preview' => $usesPreview,
             ];

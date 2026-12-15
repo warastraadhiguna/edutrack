@@ -123,6 +123,12 @@
             @if ($recap->isEmpty())
                 <p class="text-sm">Belum ada mahasiswa yang terdaftar.</p>
             @else
+                @php
+                    $formatPoints = static fn (?float $points): ?string => $points === null
+                        ? null
+                        : number_format($points, 2, ',', '');
+                @endphp
+                <p class="mb-3 text-sm">Setiap kolom CPMK menampilkan poin setelah dikalikan bobot. Nilai akhir menjumlahkan seluruh kontribusi CPMK.</p>
                 @if ($recap->contains('uses_task_preview', true))
                     <p class="mb-3 text-sm">
                         Pratinjau dihitung dari poin tugas terkait yang sesuai bobot.
@@ -150,16 +156,16 @@
                             @foreach ($recap as $row)
                                 <tr class="border-b border-gray-200 align-top dark:border-gray-700" wire:key="cpmk-recap-{{ $row['student']->id }}">
                                     <th scope="row" class="p-2 text-left font-medium">{{ $row['student']->name }}</th>
-                                    @foreach ($row['outcomes'] as $result)
+                                    @foreach ($row['weighted_outcomes'] as $result)
                                         <td class="p-2">
-                                            <strong>{{ $result['combined'] ?? 'Belum lengkap' }}</strong>
+                                            <strong>{{ $formatPoints($result['combined']) ?? 'Belum lengkap' }}</strong>
                                             <div class="whitespace-nowrap text-xs text-gray-600 dark:text-gray-400">
-                                                Dosen {{ $result['lecturer'] ?? '—' }} · Asisten {{ $result['assistant'] ?? '—' }}
+                                                Dosen {{ $formatPoints($result['lecturer']) ?? '—' }} · Asisten {{ $formatPoints($result['assistant']) ?? '—' }}
                                             </div>
                                         </td>
                                     @endforeach
                                     <td class="p-2 font-medium">
-                                        {{ $row['final'] ?? 'Belum lengkap' }}
+                                        {{ $formatPoints($row['final']) ?? 'Belum lengkap' }}
                                         @if ($row['uses_task_preview'])
                                             <div class="text-xs text-gray-600 dark:text-gray-400">Pratinjau</div>
                                         @endif

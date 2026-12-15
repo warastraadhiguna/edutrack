@@ -213,7 +213,14 @@ class CpmkGradingTest extends TestCase
         $row = $grading->recap($plan)->first();
         $this->assertSame(0.0, (float) $plan->scores()->where('assessment_key', $firstKey)->value('lecturer_score'));
         $this->assertSame(['lecturer' => 80.0, 'assistant' => 90.0, 'combined' => 82.5], $row['outcomes']['CPMKTC6132']);
+        $this->assertSame(['lecturer' => 19.2, 'assistant' => 7.2, 'combined' => 26.4], $row['weighted_outcomes']['CPMKTC6132']);
         $this->assertSame(81.4, $row['final']);
+
+        Livewire::test(CpmkGrading::class)
+            ->set('scheduleId', $schedule->id)
+            ->assertSeeHtml('<strong>26,40</strong>')
+            ->assertSee('Dosen 19,20 · Asisten 7,20')
+            ->assertSee('81,40');
 
         $grading->finalize($admin, $plan);
         $plan->refresh();
