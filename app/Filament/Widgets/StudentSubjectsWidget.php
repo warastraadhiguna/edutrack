@@ -3,6 +3,10 @@
 namespace App\Filament\Widgets;
 
 use App\Models\Registration;
+use App\Models\Task;
+use App\Services\CpmkGradingService;
+use Filament\Actions\Action;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -22,7 +26,11 @@ class StudentSubjectsWidget extends TableWidget
     public static function getStudentSubjectsQuery(): Builder
     {
         return Registration::query()
-            ->with(['schedule.subject', 'schedule.period'])
+            ->with([
+                'schedule' => fn ($schedule) => $schedule->withExists('cpmkPlan'),
+                'schedule.subject',
+                'schedule.period',
+            ])
             ->where('student_user_id', Auth::id())
             ->latest('id');
     }
@@ -63,6 +71,41 @@ class StudentSubjectsWidget extends TableWidget
                 TextColumn::make('grade')
                     ->label('Grade')
                     ->formatStateUsing(fn (?string $state): string => filled($state) ? strtoupper($state) : '-'),
+            ])
+            ->recordActions([
+                Action::make('viewCpmk')
+                    ->label('Rincian CPMK')
+                    ->icon(Heroicon::OutlinedClipboardDocumentCheck)
+                    ->authorize(fn (Registration $record): bool => self::ownsRegistration($record))
+                    ->visible(fn (Registration $record): bool => (bool) $record->schedule?->cpmk_plan_exists)
+                    ->modalHeading(fn (Registration $record): string => 'Rincian CPMK · '.($record->schedule?->subject?->name ?? 'Mata kuliah'))
+                    ->modalWidth(Width::ThreeExtraLarge)
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Tutup')
+                    ->modalContent(function (Registration $record) {
+                        abort_unless(self::ownsRegistration($record), 403);
+                        $plan = $record->schedule?->cpmkPlan;
+                        abort_if($plan === null, 404);
+
+                        $recap = app(CpmkGradingService::class)
+                            ->recap($plan, includeTaskPreview: true, studentId: (int) Auth::id())
+                            ->first();
+                        abort_if($recap === null, 404);
+
+                        return view('filament.widgets.student-cpmk-details', [
+                            'recap' => $recap,
+                            'outcomes' => $plan->outcomes,
+                            'tasks' => Task::query()->where('schedule_id', $plan->schedule_id)->pluck('name', 'id'),
+                            'grade' => $record->grade,
+                            'period' => $record->schedule?->period?->name,
+                            'finalized' => $plan->finalized_at !== null,
+                        ]);
+                    }),
             ]);
+    }
+
+    private static function ownsRegistration(Registration $record): bool
+    {
+        return static::canView() && (int) $record->student_user_id === (int) Auth::id();
     }
 }

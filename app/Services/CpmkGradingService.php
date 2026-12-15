@@ -287,9 +287,11 @@ class CpmkGradingService
         return count($updates);
     }
 
-    public function recap(CpmkPlan $plan, bool $includeTaskPreview = false): Collection
+    public function recap(CpmkPlan $plan, bool $includeTaskPreview = false, ?int $studentId = null): Collection
     {
-        $students = $this->students($plan)->get(['id', 'email', 'name']);
+        $students = $this->students($plan)
+            ->when($studentId !== null, fn (Builder $query) => $query->whereKey($studentId))
+            ->get(['id', 'email', 'name']);
         $scores = $plan->scores()->whereIn('student_user_id', $students->modelKeys())->get()->groupBy('student_user_id');
         $taskPreview = [];
 
