@@ -11,6 +11,7 @@ use App\Services\CpmkGradingService;
 use App\Services\CpmkPboTemplate;
 use App\Services\CpmkTaskMapping;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -131,9 +132,8 @@ class CpmkGrading extends Page
                     $plan = $schedule?->cpmkPlan;
 
                     return [
-                        'outcomes' => $plan
-                            ? app(CpmkTaskMapping::class)->suggestedOutcomes($schedule, $plan->outcomes)
-                            : ($schedule ? app(CpmkPboTemplate::class)->outcomes($schedule) : []),
+                        'outcomes' => $plan?->outcomesForEditing()
+                            ?? ($schedule ? app(CpmkPboTemplate::class)->outcomes($schedule) : []),
                     ];
                 })
                 ->schema(fn (): array => $this->configurationSchema())
@@ -265,13 +265,12 @@ class CpmkGrading extends Page
                     ->label('Asesmen')
                     ->required()
                     ->schema([
+                        Hidden::make('key'),
                         TextInput::make('name')->label('Nama asesmen')->required()->maxLength(150),
                         Select::make('task_ids')
                             ->label('Tugas terkait')
-                            ->helperText('Untuk sumber umum atau pemetaan lama.')
+                            ->helperText('Pilih semua tugas asesmen. Jika bobot Dosen dan Asisten sama-sama terisi, tugas dengan awalan Asistensi, Asisten, Asdos, atau Praktikum dikelompokkan sebagai tugas Asisten selama bobotnya sesuai.')
                             ->options($tasks)->multiple()->searchable(),
-                        Select::make('lecturer_task_ids')->label('Tugas Dosen')->options($tasks)->multiple()->searchable(),
-                        Select::make('assistant_task_ids')->label('Tugas Asisten')->options($tasks)->multiple()->searchable(),
                         TextInput::make('lecturer_weight')->label('Bobot dosen (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
                         TextInput::make('assistant_weight')->label('Bobot asisten (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
                     ])

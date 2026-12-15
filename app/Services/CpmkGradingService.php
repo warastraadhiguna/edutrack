@@ -56,7 +56,7 @@ class CpmkGradingService
 
             $plan ??= $schedule->cpmkPlan()->make();
             abort_unless($this->configurationIsEditable($plan), 403);
-            $plan->outcomes = $this->validateOutcomes($schedule, $input);
+            $plan->outcomes = $this->validateOutcomes($schedule, $input, $plan->outcomes ?? []);
             $plan->save();
         }, 3);
     }
@@ -66,7 +66,7 @@ class CpmkGradingService
         return $plan === null || (! $plan->finalized_at && ! $plan->scores()->exists());
     }
 
-    private function validateOutcomes(Schedule $schedule, array $input): array
+    private function validateOutcomes(Schedule $schedule, array $input, array $previousOutcomes): array
     {
         $weight = ['required', 'numeric', 'decimal:0,2', 'between:0,100'];
         $taskId = ['integer', Rule::exists('tasks', 'id')->where('schedule_id', $schedule->id)];
@@ -75,6 +75,7 @@ class CpmkGradingService
             'outcomes.*.code' => ['required', 'string', 'max:40', 'alpha_dash:ascii', 'distinct:ignore_case'],
             'outcomes.*.weight' => [...$weight, 'gt:0'],
             'outcomes.*.assessments' => ['required', 'array', 'max:50'],
+            'outcomes.*.assessments.*.key' => ['nullable', 'uuid'],
             'outcomes.*.assessments.*.name' => ['required', 'string', 'max:150'],
             'outcomes.*.assessments.*.lecturer_weight' => $weight,
             'outcomes.*.assessments.*.assistant_weight' => $weight,
@@ -86,6 +87,7 @@ class CpmkGradingService
             'outcomes.*.assessments.*.assistant_task_ids.*' => $taskId,
         ])->validate();
 
+        $previousAssessments = collect($previousOutcomes)->pluck('assessments')->flatten(1)->keyBy('key');
         $total = 0;
         $outcomes = [];
 
@@ -103,8 +105,10 @@ class CpmkGradingService
                     throw ValidationException::withMessages(['outcomes' => "Asesmen {$assessment['name']} harus memiliki bobot."]);
                 }
 
-                $lecturerTasks = array_values(array_unique(array_map('intval', $assessment['lecturer_task_ids'] ?? [])));
-                $assistantTasks = array_values(array_unique(array_map('intval', $assessment['assistant_task_ids'] ?? [])));
+                $taskIds = array_values(array_unique(array_map('intval', $assessment['task_ids'] ?? [])));
+                $previous = $previousAssessments->get($assessment['key'] ?? '');
+                $lecturerTasks = $this->componentTaskIds($assessment, $previous, 'lecturer', $taskIds, $lecturer);
+                $assistantTasks = $this->componentTaskIds($assessment, $previous, 'assistant', $taskIds, $assistant);
                 if (array_intersect($lecturerTasks, $assistantTasks) !== []) {
                     throw ValidationException::withMessages(['outcomes' => "Pilih tugas yang berbeda untuk Dosen dan Asisten pada {$assessment['name']}."]);
                 }
@@ -118,7 +122,7 @@ class CpmkGradingService
                     'name' => $assessment['name'],
                     'lecturer_weight' => $lecturer / 100,
                     'assistant_weight' => $assistant / 100,
-                    'task_ids' => array_values(array_unique(array_map('intval', $assessment['task_ids'] ?? []))),
+                    'task_ids' => $taskIds,
                     'lecturer_task_ids' => $lecturerTasks,
                     'assistant_task_ids' => $assistantTasks,
                 ];
@@ -137,6 +141,14 @@ class CpmkGradingService
         }
 
         return $outcomes;
+    }
+
+    private function componentTaskIds(array $assessment, ?array $previous, string $component, array $taskIds, int $weight): array
+    {
+        $field = $component.'_task_ids';
+        $previousIds = $weight === 0 ? [] : array_intersect($previous[$field] ?? [], $taskIds);
+
+        return array_values(array_unique(array_map('intval', $assessment[$field] ?? $previousIds)));
     }
 
     private function weightUnits(float|string $value): int

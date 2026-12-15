@@ -52,18 +52,15 @@ class CpmkGradingTest extends TestCase
 
         $assessment = ['name' => 'Asesmen gabungan', 'lecturer_weight' => 70, 'assistant_weight' => 30, 'task_ids' => $tasks];
         $legacyOutcomes = [['code' => 'CPMK1', 'weight' => 100, 'assessments' => [$assessment]]];
-        $suggested = app(CpmkTaskMapping::class)->suggestedOutcomes($schedule, $legacyOutcomes);
-        $this->assertSame(array_slice($tasks, 0, 2), $suggested[0]['assessments'][0]['lecturer_task_ids']);
-        $this->assertSame(array_slice($tasks, 2), $suggested[0]['assessments'][0]['assistant_task_ids']);
-
         $grading = app(CpmkGradingService::class);
         $grading->configure($admin, $schedule, ['outcomes' => $legacyOutcomes]);
         $plan = $schedule->cpmkPlan()->firstOrFail();
         $key = $plan->outcomes[0]['assessments'][0]['key'];
+        $mapping = app(CpmkTaskMapping::class);
+        $this->assertSame(array_slice($tasks, 0, 2), $mapping->sources($plan, 'lecturer', 'points', false)->get($key)['tasks']->keys()->all());
+        $this->assertSame(array_slice($tasks, 2), $mapping->sources($plan, 'assistant', 'score', false)->get($key)['tasks']->keys()->all());
         $this->assertEquals(86, $grading->mappedTaskScores($plan, 'assistant', [$student->id], 'points')->get($student->id)->get($key));
 
-        $grading->configure($admin, $schedule, ['outcomes' => $suggested]);
-        $plan->refresh();
         $preview = $grading->recap($plan, includeTaskPreview: true)->keyBy('student.id');
         $this->assertSame(85.8, $preview[$student->id]['final']);
         $this->assertTrue($preview[$student->id]['uses_task_preview']);
@@ -83,6 +80,46 @@ class CpmkGradingTest extends TestCase
         $this->assertNull($rows[$missing->id]['final']);
         $this->assertFalse($rows[$student->id]['uses_task_preview']);
         $this->assertDatabaseHas('task_details', ['task_id' => $tasks[2], 'user_id' => $student->id, 'score' => 8.8]);
+    }
+
+    public function test_configuration_shows_one_task_picker_and_preserves_previous_role_mappings_on_save(): void
+    {
+        $schedule = $this->schedule();
+        $admin = User::query()->findOrFail(1);
+        $this->actingAs($admin);
+        $lecturer = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Latihan Java', 'percentage' => 70]);
+        $assistant = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Penilaian pendamping', 'percentage' => 30]);
+        $grading = app(CpmkGradingService::class);
+        $grading->configure($admin, $schedule, ['outcomes' => [[
+            'code' => 'CPMK1',
+            'weight' => 100,
+            'assessments' => [[
+                'name' => 'Proyek',
+                'lecturer_weight' => 70,
+                'assistant_weight' => 30,
+                'lecturer_task_ids' => [$lecturer->id],
+                'assistant_task_ids' => [$assistant->id],
+            ]],
+        ]]]);
+
+        $page = Livewire::test(CpmkGrading::class)
+            ->set('scheduleId', $schedule->id)
+            ->mountAction('configure')
+            ->assertActionMounted('configure');
+        $instance = $page->instance();
+        $names = collect($instance->getSchema($instance->getMountedActionSchemaName())->getFlatFields())
+            ->map(fn ($field): string => $field->getName())->values()->all();
+        $this->assertContains('task_ids', $names);
+        $this->assertNotContains('lecturer_task_ids', $names);
+        $this->assertNotContains('assistant_task_ids', $names);
+
+        $page->callMountedAction()->assertHasNoActionErrors();
+
+        $plan = $schedule->cpmkPlan()->firstOrFail();
+        $saved = $plan->outcomes[0]['assessments'][0];
+        $this->assertSame([$lecturer->id, $assistant->id], $saved['task_ids']);
+        $this->assertSame([$lecturer->id], $saved['lecturer_task_ids']);
+        $this->assertSame([$assistant->id], $saved['assistant_task_ids']);
     }
 
     public function test_class_copy_fills_only_the_chosen_component_without_using_registration_grades(): void

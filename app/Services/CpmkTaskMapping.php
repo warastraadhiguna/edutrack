@@ -3,27 +3,11 @@
 namespace App\Services;
 
 use App\Models\CpmkPlan;
-use App\Models\Schedule;
 use App\Models\Task;
 use Illuminate\Support\Collection;
 
 class CpmkTaskMapping
 {
-    public function suggestedOutcomes(Schedule $schedule, array $outcomes): array
-    {
-        $tasks = $this->tasks($schedule->id);
-
-        foreach ($outcomes as &$outcome) {
-            foreach ($outcome['assessments'] as &$assessment) {
-                $assessment = array_replace($assessment, $this->suggestSplit($assessment, $tasks));
-            }
-            unset($assessment);
-        }
-        unset($outcome);
-
-        return $outcomes;
-    }
-
     public function sources(CpmkPlan $plan, string $component, string $mode, bool $allowSharedLegacy): Collection
     {
         $tasks = $this->tasks($plan->schedule_id);
@@ -34,9 +18,8 @@ class CpmkTaskMapping
                 $weight = $assessment[$component.'_weight'];
                 $field = $component.'_task_ids';
                 $legacyIds = $assessment['task_ids'] ?? [];
-                $specific = $this->hasSplit($assessment)
-                    ? $assessment
-                    : ($mode === 'points' ? $this->suggestSplit($assessment, $tasks) : []);
+                $specific = $this->suggestSplit($assessment, $tasks)
+                    ?: ($this->hasSplit($assessment) ? $assessment : []);
                 $ids = $specific !== [] ? ($specific[$field] ?? []) : (
                     count($legacyIds) === 1 && ($allowSharedLegacy || $this->weightedComponentCount($assessment) === 1)
                         ? $legacyIds
@@ -58,11 +41,7 @@ class CpmkTaskMapping
 
     private function suggestSplit(array $assessment, Collection $tasks): array
     {
-        if ($this->hasSplit($assessment)) {
-            return [];
-        }
-
-        $ids = $assessment['task_ids'] ?? [];
+        $ids = CpmkPlan::linkedTaskIds($assessment);
         $selected = $tasks->only($ids);
         if ($ids === [] || $selected->count() !== count($ids)) {
             return [];
@@ -76,9 +55,13 @@ class CpmkTaskMapping
                 : [];
         }
 
-        [$assistant, $lecturer] = $selected->partition(
-            fn (Task $task): bool => preg_match('/\A(?:asistensi|asisten|asdos|praktikum)\b/i', trim($task->name)) === 1
-        );
+        $assistantIds = $assessment['assistant_task_ids'] ?? [];
+        $lecturerIds = $assessment['lecturer_task_ids'] ?? [];
+        [$assistant, $lecturer] = $selected->partition(fn (Task $task): bool => match (true) {
+            in_array($task->id, $assistantIds, true) => true,
+            in_array($task->id, $lecturerIds, true) => false,
+            default => preg_match('/\A(?:asistensi|asisten|asdos|praktikum)\b/i', trim($task->name)) === 1,
+        });
 
         return $this->matchesWeight($lecturer, $assessment['lecturer_weight'])
             && $this->matchesWeight($assistant, $assessment['assistant_weight'])

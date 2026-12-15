@@ -48,10 +48,24 @@ class CpmkPlan extends Model
 
     public static function linkedTaskIds(array $assessment): array
     {
-        return array_unique([
+        return array_values(array_unique([
             ...($assessment['task_ids'] ?? []),
             ...($assessment['lecturer_task_ids'] ?? []),
             ...($assessment['assistant_task_ids'] ?? []),
-        ]);
+        ]));
+    }
+
+    public function outcomesForEditing(): array
+    {
+        return array_map(function (array $outcome): array {
+            $outcome['assessments'] = array_map(static function (array $assessment): array {
+                $assessment['task_ids'] = self::linkedTaskIds($assessment);
+                unset($assessment['lecturer_task_ids'], $assessment['assistant_task_ids']);
+
+                return $assessment;
+            }, $outcome['assessments']);
+
+            return $outcome;
+        }, $this->outcomes);
     }
 }
