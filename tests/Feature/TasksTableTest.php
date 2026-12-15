@@ -30,7 +30,7 @@ class TasksTableTest extends TestCase
         $this->actingAs($superadmin);
         $period = Period::query()->create(['name' => 'Active', 'default' => true]);
         $schedule = Schedule::query()->create(['period_id' => $period->id]);
-        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas pemetaan']);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas pemetaan', 'percentage' => 100]);
         $unlinked = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Tugas tanpa pemetaan']);
 
         $assessment = [

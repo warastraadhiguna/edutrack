@@ -140,6 +140,8 @@ class CpmkGradingService
             throw ValidationException::withMessages(['outcomes' => 'Total bobot semua CPMK harus 100%.']);
         }
 
+        $this->taskMapping->validateSharedAllocations($schedule->id, $outcomes);
+
         return $outcomes;
     }
 
@@ -241,7 +243,7 @@ class CpmkGradingService
         }
 
         return round(match (true) {
-            $mode === 'points' => $total * 100 / $source['weight'],
+            $mode === 'points' => $total * ($source['point_fraction'] ?? 1) * 100 / $source['weight'],
             $tasks->count() === 1 => $total,
             default => $total / $source['weight'],
         }, 2);

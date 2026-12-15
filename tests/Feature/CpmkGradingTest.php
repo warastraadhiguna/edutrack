@@ -25,6 +25,69 @@ class CpmkGradingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_one_task_can_split_its_points_between_two_cpmk(): void
+    {
+        $schedule = $this->schedule();
+        $admin = User::query()->findOrFail(1);
+        $student = User::factory()->create(['role_id' => 3]);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Proyek bersama', 'percentage' => 20]);
+        Registration::query()->create(['schedule_id' => $schedule->id, 'student_user_id' => $student->id]);
+        $detail = TaskDetail::query()->create([
+            'task_id' => $task->id, 'user_id' => $student->id, 'score' => 16, 'document_link' => '',
+        ]);
+
+        $assessment = ['name' => 'Proyek', 'lecturer_weight' => 12, 'assistant_weight' => 0, 'task_ids' => [$task->id]];
+        $outcomes = [
+            ['code' => 'CPMK1', 'weight' => 12, 'assessments' => [$assessment]],
+            ['code' => 'CPMK2', 'weight' => 8, 'assessments' => [[...$assessment, 'lecturer_weight' => 8]]],
+            ['code' => 'CPMK3', 'weight' => 80, 'assessments' => [['name' => 'Tugas lain', 'lecturer_weight' => 80, 'assistant_weight' => 0]]],
+        ];
+        $grading = app(CpmkGradingService::class);
+        $grading->configure($admin, $schedule, ['outcomes' => $outcomes]);
+        $plan = $schedule->cpmkPlan()->firstOrFail();
+        $this->assertSame(['CPMK1', 'CPMK2'], $plan->codesForTask($task->id));
+        $preview = $grading->recap($plan, includeTaskPreview: true)->first();
+        $this->assertSame(9.6, $preview['weighted_outcomes']['CPMK1']['combined']);
+        $this->assertSame(6.4, $preview['weighted_outcomes']['CPMK2']['combined']);
+        $this->assertSame(2, $grading->copyMappedTaskScores($admin, $plan, 'lecturer', 'points'));
+
+        $otherKey = $plan->outcomes[2]['assessments'][0]['key'];
+        $grading->saveScores($admin, $plan, $student->id, [$otherKey => ['lecturer' => 100]]);
+        $this->assertSame(96.0, $grading->recap($plan)->first()['final']);
+
+        $detail->update(['score' => 80]);
+        $normalized = $grading->mappedTaskScores($plan, 'lecturer', [$student->id])->get($student->id);
+        foreach (array_slice($plan->outcomes, 0, 2) as $outcome) {
+            $this->assertSame(80.0, $normalized->get($outcome['assessments'][0]['key']));
+        }
+    }
+
+    public function test_shared_task_allocations_must_add_up_to_its_original_weight(): void
+    {
+        $schedule = $this->schedule();
+        $schedule->subject()->update(['code' => 'TC719']);
+        $admin = User::query()->findOrFail(1);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Proyek bersama', 'percentage' => 20]);
+        $assessment = ['name' => 'Proyek', 'lecturer_weight' => 12, 'assistant_weight' => 0, 'task_ids' => [$task->id]];
+
+        $outcomes = [
+            ['code' => 'CPMK1', 'weight' => 12, 'assessments' => [$assessment]],
+            ['code' => 'CPMK2', 'weight' => 10, 'assessments' => [[...$assessment, 'lecturer_weight' => 10]]],
+            ['code' => 'CPMK3', 'weight' => 78, 'assessments' => [['name' => 'Tugas lain', 'lecturer_weight' => 78, 'assistant_weight' => 0, 'task_ids' => []]]],
+        ];
+
+        $this->actingAs($admin);
+        $page = Livewire::test(CpmkGrading::class)
+            ->set('scheduleId', $schedule->id)
+            ->callAction('configure', data: ['outcomes' => $outcomes]);
+
+        $this->assertSame(
+            'Untuk membagi Proyek bersama antar-CPMK, gunakan satu tugas dan satu komponen berbobot per asesmen. Total bobot bagiannya harus sama dengan persentase tugas (20%).',
+            $page->instance()->getErrorBag()->first('mountedActions.0.data.outcomes'),
+        );
+        $this->assertFalse($schedule->cpmkPlan()->exists());
+    }
+
     public function test_multiple_weighted_tasks_can_fill_both_components_of_one_assessment(): void
     {
         $schedule = $this->schedule();

@@ -140,7 +140,15 @@ class CpmkGrading extends Page
                 ->action(function (array $data) use ($grading): void {
                     $schedule = $this->schedule;
                     abort_if($schedule === null, 404);
-                    $grading->configure(auth()->user(), $schedule, $data);
+                    try {
+                        $grading->configure(auth()->user(), $schedule, $data);
+                    } catch (ValidationException $exception) {
+                        $path = $this->getMountedActionSchema()->getStatePath();
+                        $errors = collect($exception->errors())
+                            ->mapWithKeys(fn (array $messages, string $field): array => ["{$path}.{$field}" => $messages]);
+
+                        throw ValidationException::withMessages($errors->all());
+                    }
                     unset($this->schedule);
                     $this->updatedStudentId();
                     Notification::make()->title('Pengaturan CPMK disimpan')->success()->send();
@@ -269,7 +277,7 @@ class CpmkGrading extends Page
                         TextInput::make('name')->label('Nama asesmen')->required()->maxLength(150),
                         Select::make('task_ids')
                             ->label('Tugas terkait')
-                            ->helperText('Pilih semua tugas asesmen. Jika bobot Dosen dan Asisten sama-sama terisi, tugas dengan awalan Asistensi, Asisten, Asdos, atau Praktikum dikelompokkan sebagai tugas Asisten selama bobotnya sesuai.')
+                            ->helperText('Pilih tugas asesmen. Untuk tugas yang dibagi antar-CPMK, pilih tugas itu sendiri di tiap asesmen dan isi bagian bobotnya di Dosen atau Asisten. Untuk beberapa tugas dalam satu CPMK, awalan Asistensi, Asisten, Asdos, atau Praktikum dipakai untuk mengelompokkan tugas Asisten jika bobotnya sesuai.')
                             ->options($tasks)->multiple()->searchable(),
                         TextInput::make('lecturer_weight')->label('Bobot dosen (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
                         TextInput::make('assistant_weight')->label('Bobot asisten (%)')->numeric()->default(0)->minValue(0)->maxValue(100)->required(),
