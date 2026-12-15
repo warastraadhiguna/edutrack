@@ -184,6 +184,19 @@ class CpmkGrading extends Page
                 ->modalHeading('Salin Skor Tugas ke CPMK')
                 ->modalDescription('Hanya kolom kosong yang diisi. Untuk poin berbobot, Edutrack menjumlahkan poin tiap komponen lalu mengubahnya ke skala CPMK 0–100. Pada pemetaan lama, tugas bernama Asistensi, Asisten, Asdos, atau Praktikum dipisahkan hanya jika total bobotnya cocok dengan bobot Asisten dan Dosen.')
                 ->modalSubmitActionLabel('Salin skor')
+                ->fillForm(function (): array {
+                    $plan = $this->currentPlan();
+                    $mapping = app(CpmkTaskMapping::class);
+                    $components = array_values(array_filter(
+                        CpmkGradingService::COMPONENTS,
+                        fn (string $component): bool => $mapping->sources($plan, $component, 'points', allowSharedLegacy: false)->isNotEmpty(),
+                    ));
+
+                    return [
+                        'component' => count($components) === 2 ? 'both' : ($components[0] ?? null),
+                        'mode' => $components === [] ? 'score' : 'points',
+                    ];
+                })
                 ->schema([
                     Select::make('component')
                         ->label('Komponen tujuan')
@@ -288,7 +301,7 @@ class CpmkGrading extends Page
             'tasks' => $plan ? Task::query()->where('schedule_id', $plan->schedule_id)->pluck('name', 'id') : collect(),
             'components' => CpmkGradingService::COMPONENTS,
             'canConfigure' => $grading->isSuperadmin($user),
-            'recap' => $plan ? $grading->recap($plan) : collect(),
+            'recap' => $plan ? $grading->recap($plan, includeTaskPreview: true) : collect(),
         ];
     }
 

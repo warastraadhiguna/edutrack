@@ -63,14 +63,25 @@ class CpmkGradingTest extends TestCase
         $this->assertEquals(86, $grading->mappedTaskScores($plan, 'assistant', [$student->id], 'points')->get($student->id)->get($key));
 
         $grading->configure($admin, $schedule, ['outcomes' => $suggested]);
+        $plan->refresh();
+        $preview = $grading->recap($plan, includeTaskPreview: true)->keyBy('student.id');
+        $this->assertSame(85.8, $preview[$student->id]['final']);
+        $this->assertTrue($preview[$student->id]['uses_task_preview']);
+        $this->assertNull($grading->recap($plan)->keyBy('student.id')[$student->id]['final']);
+        $this->assertSame(0, $plan->scores()->count());
+
         Livewire::test(CpmkGrading::class)->set('scheduleId', $schedule->id)
-            ->callAction('copyClassTaskScores', data: ['component' => 'both', 'mode' => 'points'])
+            ->assertSee('Pratinjau dihitung dari poin tugas terkait')
+            ->mountAction('copyClassTaskScores')
+            ->assertActionDataSet(['component' => 'both', 'mode' => 'points'])
+            ->callMountedAction()
             ->assertHasNoActionErrors();
 
         $rows = $grading->recap($plan->refresh())->keyBy('student.id');
         $this->assertSame(['lecturer' => 85.71, 'assistant' => 86.0, 'combined' => 85.8], $rows[$student->id]['outcomes']['CPMK1']);
         $this->assertSame(50.0, $rows[$missing->id]['outcomes']['CPMK1']['lecturer']);
         $this->assertNull($rows[$missing->id]['final']);
+        $this->assertFalse($rows[$student->id]['uses_task_preview']);
         $this->assertDatabaseHas('task_details', ['task_id' => $tasks[2], 'user_id' => $student->id, 'score' => 8.8]);
     }
 

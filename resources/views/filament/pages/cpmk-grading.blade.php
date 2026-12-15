@@ -123,6 +123,12 @@
             @if ($recap->isEmpty())
                 <p class="text-sm">Belum ada mahasiswa yang terdaftar.</p>
             @else
+                @if ($recap->contains('uses_task_preview', true))
+                    <p class="mb-3 text-sm">
+                        Pratinjau dihitung dari poin tugas terkait yang sesuai bobot.
+                        Klik <strong>Salin Skor Tugas Satu Kelas</strong> untuk menyimpan ke CPMK sebelum finalisasi.
+                    </p>
+                @endif
                 @if ($recap->contains(fn (array $row): bool => $row['final'] === null))
                     <p class="mb-3 text-sm">
                         Grade di Registrations bisa berasal dari Total Score atau input manual.
@@ -152,7 +158,12 @@
                                             </div>
                                         </td>
                                     @endforeach
-                                    <td class="p-2 font-medium">{{ $row['final'] ?? 'Belum lengkap' }}</td>
+                                    <td class="p-2 font-medium">
+                                        {{ $row['final'] ?? 'Belum lengkap' }}
+                                        @if ($row['uses_task_preview'])
+                                            <div class="text-xs text-gray-600 dark:text-gray-400">Pratinjau</div>
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>

@@ -287,16 +287,24 @@ class CpmkGradingService
         return count($updates);
     }
 
-    public function recap(CpmkPlan $plan): Collection
+    public function recap(CpmkPlan $plan, bool $includeTaskPreview = false): Collection
     {
         $students = $this->students($plan)->get(['id', 'email', 'name']);
         $scores = $plan->scores()->whereIn('student_user_id', $students->modelKeys())->get()->groupBy('student_user_id');
+        $taskPreview = [];
 
-        return $students->map(function (User $student) use ($plan, $scores): array {
+        if ($includeTaskPreview && ! $plan->finalized_at) {
+            foreach (self::COMPONENTS as $component) {
+                $taskPreview[$component] = $this->mappedTaskScores($plan, $component, $students->modelKeys(), 'points', allowSharedLegacy: false);
+            }
+        }
+
+        return $students->map(function (User $student) use ($plan, $scores, $taskPreview): array {
             $marks = ($scores->get($student->id) ?? collect())->keyBy('assessment_key');
             $outcomes = [];
             $final = 0.0;
             $complete = true;
+            $usesPreview = false;
 
             foreach ($plan->outcomes as $outcome) {
                 $points = ['lecturer' => 0.0, 'assistant' => 0.0];
@@ -313,6 +321,11 @@ class CpmkGradingService
                         }
 
                         $value = $mark?->{$component.'_score'};
+                        if ($value === null && isset($taskPreview[$component])) {
+                            $value = $taskPreview[$component]->get($student->id)?->get($assessment['key']);
+                            $usesPreview = $usesPreview || $value !== null;
+                        }
+
                         $weights[$component] += $weight;
                         $missing[$component] = $missing[$component] || $value === null;
                         $points[$component] += (float) $value * $weight;
@@ -335,6 +348,7 @@ class CpmkGradingService
                 'student' => $student,
                 'outcomes' => $outcomes,
                 'final' => $complete ? round($final, 2) : null,
+                'uses_task_preview' => $usesPreview,
             ];
         });
     }
