@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CpmkPlan;
 use App\Models\Registration;
 use App\Models\Schedule;
+use App\Models\TaskDetail;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -173,6 +174,78 @@ class CpmkGradingService
                     $score->save();
                 }
             }
+        }, 3);
+    }
+
+    public function mappedTaskScores(CpmkPlan $plan, string $component, array $studentIds): Collection
+    {
+        $tasksByAssessment = collect($plan->outcomes)
+            ->pluck('assessments')
+            ->flatten(1)
+            ->filter(fn (array $assessment): bool => $assessment[$component.'_weight'] > 0
+                && count($assessment['task_ids']) === 1)
+            ->mapWithKeys(fn (array $assessment): array => [$assessment['key'] => $assessment['task_ids'][0]]);
+
+        if ($tasksByAssessment->isEmpty() || $studentIds === []) {
+            return collect();
+        }
+
+        return TaskDetail::query()
+            ->whereIntegerInRaw('user_id', $studentIds)
+            ->whereIntegerInRaw('task_id', $tasksByAssessment->unique()->all())
+            ->whereHas('task', fn (Builder $tasks) => $tasks->where('schedule_id', $plan->schedule_id))
+            ->where('score', '>', 0)
+            ->where('score', '<=', 100)
+            ->get(['user_id', 'task_id', 'score'])
+            ->groupBy('user_id')
+            ->map(function (Collection $details) use ($tasksByAssessment): Collection {
+                $byTask = $details->pluck('score', 'task_id');
+
+                return $tasksByAssessment
+                    ->filter(fn (int $taskId): bool => $byTask->has($taskId))
+                    ->map(fn (int $taskId): float => round((float) $byTask->get($taskId), 2));
+            });
+    }
+
+    public function copyMappedTaskScores(User $user, CpmkPlan $plan, string $component): int
+    {
+        abort_unless($this->canGrade($user), 403);
+        abort_unless(in_array($component, self::COMPONENTS, true), 422);
+
+        return DB::transaction(function () use ($plan, $component): int {
+            $plan = CpmkPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            abort_if($plan->finalized_at, 403);
+            $studentIds = $this->students($plan)->pluck('id')->all();
+            $marks = $this->mappedTaskScores($plan, $component, $studentIds);
+            $field = $component.'_score';
+            $alreadyFilled = $plan->scores()
+                ->whereIntegerInRaw('student_user_id', $marks->keys()->all())
+                ->whereNotNull($field)
+                ->get(['student_user_id', 'assessment_key'])
+                ->groupBy('student_user_id')
+                ->map(fn (Collection $scores): Collection => $scores->keyBy('assessment_key'));
+            $updates = [];
+
+            foreach ($marks as $studentId => $scores) {
+                foreach ($scores as $key => $score) {
+                    if ($alreadyFilled->get($studentId)?->has($key)) {
+                        continue;
+                    }
+
+                    $updates[] = [
+                        'cpmk_plan_id' => $plan->id,
+                        'student_user_id' => $studentId,
+                        'assessment_key' => $key,
+                        $field => $score,
+                    ];
+                }
+            }
+
+            foreach (array_chunk($updates, 100) as $chunk) {
+                $plan->scores()->upsert($chunk, ['cpmk_plan_id', 'student_user_id', 'assessment_key'], [$field]);
+            }
+
+            return count($updates);
         }, 3);
     }
 

@@ -116,6 +116,12 @@
             @if ($recap->isEmpty())
                 <p class="text-sm">Belum ada mahasiswa yang terdaftar.</p>
             @else
+                @if ($recap->contains(fn (array $row): bool => $row['final'] === null))
+                    <p class="mb-3 text-sm">
+                        Grade di Registrations bisa berasal dari Total Score atau input manual.
+                        Rekap ini lengkap setelah seluruh komponen Dosen dan Asisten yang berbobot memiliki nilai.
+                    </p>
+                @endif
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm">
                         <thead>

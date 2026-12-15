@@ -24,6 +24,56 @@ class CpmkGradingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_class_copy_fills_only_the_chosen_component_without_using_registration_grades(): void
+    {
+        $schedule = $this->schedule();
+        $superadmin = User::query()->findOrFail(1);
+        $this->actingAs($superadmin);
+        $students = User::factory()->count(3)->create(['role_id' => 3]);
+        $task = Task::query()->create(['schedule_id' => $schedule->id, 'name' => 'Asistensi']);
+        foreach ([85, 90, 0] as $index => $score) {
+            Registration::query()->create(['schedule_id' => $schedule->id, 'student_user_id' => $students[$index]->id, 'grade' => 'A']);
+            TaskDetail::query()->create([
+                'task_id' => $task->id,
+                'user_id' => $students[$index]->id,
+                'score' => $score,
+                'document_link' => '',
+            ]);
+        }
+
+        $grading = app(CpmkGradingService::class);
+        $grading->configure($superadmin, $schedule, ['outcomes' => [[
+            'code' => 'CPMK1',
+            'weight' => 100,
+            'assessments' => [[
+                'name' => 'Asistensi',
+                'lecturer_weight' => 70,
+                'assistant_weight' => 30,
+                'task_ids' => [$task->id],
+            ]],
+        ]]]);
+        $plan = $schedule->cpmkPlan()->firstOrFail();
+        $key = $plan->outcomes[0]['assessments'][0]['key'];
+        $grading->saveScores($superadmin, $plan, $students[0]->id, [$key => ['assistant' => 0]]);
+        $grading->saveScores($superadmin, $plan, $students[1]->id, [$key => ['lecturer' => 80]]);
+
+        Livewire::test(CpmkGrading::class)
+            ->set('scheduleId', $schedule->id)
+            ->assertSee('Belum lengkap')
+            ->assertSee('Grade di Registrations bisa berasal dari Total Score atau input manual.')
+            ->callAction('copyClassTaskScores', data: ['component' => 'assistant'])
+            ->assertHasNoActionErrors();
+
+        $scores = $plan->scores()->get()->keyBy('student_user_id');
+        $this->assertEquals(0, $scores[$students[0]->id]->assistant_score);
+        $this->assertNull($scores[$students[0]->id]->lecturer_score);
+        $this->assertEquals(90, $scores[$students[1]->id]->assistant_score);
+        $this->assertEquals(80, $scores[$students[1]->id]->lecturer_score);
+        $this->assertFalse($scores->has($students[2]->id));
+        $this->assertSame(0, $grading->copyMappedTaskScores($superadmin, $plan, 'assistant'));
+        $this->assertSame(83.0, $grading->recap($plan)->firstWhere('student.id', $students[1]->id)['final']);
+    }
+
     public function test_pbo_template_matches_the_rps_and_the_schedules_own_tasks(): void
     {
         $schedule = $this->schedule();

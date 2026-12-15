@@ -5,7 +5,6 @@ namespace App\Filament\Pages;
 use App\Models\CpmkPlan;
 use App\Models\Schedule;
 use App\Models\Task;
-use App\Models\TaskDetail;
 use App\Models\User;
 use App\Services\CpmkExportService;
 use App\Services\CpmkGradingService;
@@ -175,6 +174,27 @@ class CpmkGrading extends Page
                 ->requiresConfirmation()
                 ->modalDescription('Gunakan jika skor tugas lama sudah berskala 0–100. Skor di atas nol dari asesmen dengan satu tugas disalin ke kolom dosen yang kosong. Periksa hasilnya sebelum menyimpan.')
                 ->action(fn () => $this->fillFromTaskScores($grading)),
+            Action::make('copyClassTaskScores')
+                ->label('Salin Skor Tugas Satu Kelas')
+                ->icon(Heroicon::OutlinedClipboardDocumentList)
+                ->visible(fn (): bool => $this->schedule?->cpmkPlan !== null && ! $this->schedule->cpmkPlan->finalized_at)
+                ->modalHeading('Salin Skor Tugas ke CPMK')
+                ->modalDescription('Pilih komponen yang sesuai dengan sumber skor. Skor di atas nol dari asesmen dengan satu tugas terkait disalin apa adanya ke kolom yang kosong untuk semua mahasiswa pada jadwal ini. Gunakan jika skor sumber sudah berskala 0–100.')
+                ->modalSubmitActionLabel('Salin skor')
+                ->schema([
+                    Select::make('component')
+                        ->label('Komponen tujuan')
+                        ->options(['lecturer' => 'Dosen', 'assistant' => 'Asisten'])
+                        ->required(),
+                ])
+                ->action(function (array $data) use ($grading): void {
+                    $copied = $grading->copyMappedTaskScores(auth()->user(), $this->currentPlan(), $data['component']);
+                    $this->updatedStudentId();
+
+                    Notification::make()
+                        ->title($copied ? "{$copied} nilai CPMK diisi" : 'Tidak ada skor tugas yang dapat disalin')
+                        ->send();
+                }),
         ];
     }
 
@@ -185,26 +205,17 @@ class CpmkGrading extends Page
         abort_if($this->studentId === null, 404);
         $grading->students($plan)->findOrFail($this->studentId);
 
-        $scores = TaskDetail::query()->where('user_id', $this->studentId)
-            ->whereIn('task_id', Task::query()->select('id')->where('schedule_id', $plan->schedule_id))
-            ->where('score', '>', 0)->where('score', '<=', 100)->pluck('score', 'task_id');
+        $scores = $grading->mappedTaskScores($plan, 'lecturer', [$this->studentId])->get($this->studentId, collect());
         $saved = $plan->scores()->where('student_user_id', $this->studentId)->pluck('lecturer_score', 'assessment_key');
         $copied = 0;
 
-        foreach ($plan->outcomes as $outcome) {
-            foreach ($outcome['assessments'] as $assessment) {
-                $key = $assessment['key'];
-                if ($assessment['lecturer_weight'] <= 0 || count($assessment['task_ids']) !== 1
-                    || filled($this->grades[$key]['lecturer'] ?? null) || $saved->get($key) !== null) {
-                    continue;
-                }
-
-                $score = $scores->get($assessment['task_ids'][0]);
-                if ($score !== null) {
-                    $this->grades[$key]['lecturer'] = round((float) $score, 2);
-                    $copied++;
-                }
+        foreach ($scores as $key => $score) {
+            if (filled($this->grades[$key]['lecturer'] ?? null) || $saved->get($key) !== null) {
+                continue;
             }
+
+            $this->grades[$key]['lecturer'] = $score;
+            $copied++;
         }
 
         Notification::make()
