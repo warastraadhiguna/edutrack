@@ -127,12 +127,6 @@
                     $formatPoints = static fn (?float $points): ?string => $points === null
                         ? null
                         : number_format($points, 2, ',', '');
-                    $studentNumbers = $recap->mapWithKeys(function (array $row): array {
-                        $emailPrefix = \Illuminate\Support\Str::before($row['student']->email ?? '', '@');
-                        preg_match('/[0-9]+/', $emailPrefix, $matches);
-
-                        return [$row['student']->id => $matches[0] ?? ''];
-                    });
                 @endphp
                 <p class="mb-3 text-sm">Setiap kolom CPMK menampilkan poin setelah dikalikan bobot. Nilai akhir menjumlahkan seluruh kontribusi CPMK.</p>
                 @if ($recap->contains('uses_task_preview', true))
@@ -164,11 +158,11 @@
                                 <th scope="col" class="p-2">Mahasiswa</th>
                                 @foreach ($plan->outcomes as $outcome)
                                     @php
-                                        $clipboardRows = $recap->map(function (array $row) use ($outcome, $studentNumbers, $formatPoints): string {
+                                        $clipboardRows = $recap->map(function (array $row) use ($outcome, $formatPoints): string {
                                             $points = $formatPoints($row['weighted_outcomes'][$outcome['code']]['combined']);
                                             $score = $points === null ? '' : rtrim(rtrim($points, '0'), ',');
 
-                                            return $studentNumbers[$row['student']->id]."\t".$score;
+                                            return $row['nim']."\t".$score;
                                         });
                                         $clipboardText = $clipboardRows->prepend("NIM\tNilaiCPMK")->implode("\n");
                                     @endphp
@@ -194,7 +188,7 @@
                         <tbody>
                             @foreach ($recap as $row)
                                 <tr class="border-b border-gray-200 align-top dark:border-gray-700" wire:key="cpmk-recap-{{ $row['student']->id }}">
-                                    <td class="p-2 tabular-nums">{{ $studentNumbers[$row['student']->id] ?: '—' }}</td>
+                                    <td class="p-2 tabular-nums">{{ $row['nim'] ?? '—' }}</td>
                                     <th scope="row" class="p-2 text-left font-medium">{{ $row['student']->name }}</th>
                                     @foreach ($row['weighted_outcomes'] as $result)
                                         <td class="p-2">

@@ -93,8 +93,8 @@ class CpmkGradingTest extends TestCase
         $schedule = $this->schedule();
         $admin = User::query()->findOrFail(1);
         $this->actingAs($admin);
-        $student = User::factory()->create(['role_id' => 3]);
-        $missing = User::factory()->create(['role_id' => 3]);
+        $student = User::factory()->create(['role_id' => 3, 'name' => 'Zeta', 'email' => '672025001@student.uksw.edu']);
+        $missing = User::factory()->create(['role_id' => 3, 'name' => 'Alfa', 'email' => '672025002@student.uksw.edu']);
         foreach ([$student, $missing] as $participant) {
             Registration::query()->create(['schedule_id' => $schedule->id, 'student_user_id' => $participant->id]);
         }
@@ -132,6 +132,8 @@ class CpmkGradingTest extends TestCase
 
         Livewire::test(CpmkGrading::class)->set('scheduleId', $schedule->id)
             ->assertSee('Pratinjau dihitung dari poin tugas terkait')
+            ->assertSeeHtmlInOrder(['<td class="p-2 tabular-nums">672025001</td>', '<td class="p-2 tabular-nums">672025002</td>'])
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode("NIM\tNilaiCPMK\n672025001\t85,8\n672025002\t")).'"')
             ->mountAction('copyClassTaskScores')
             ->assertActionDataSet(['component' => 'both', 'mode' => 'points'])
             ->callMountedAction()

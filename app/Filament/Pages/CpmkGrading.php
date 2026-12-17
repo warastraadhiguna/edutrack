@@ -19,6 +19,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 
@@ -313,12 +314,15 @@ class CpmkGrading extends Page
             'components' => CpmkGradingService::COMPONENTS,
             'canConfigure' => $grading->isSuperadmin($user),
             'recap' => $recap->map(function (array $row) use ($registrationGrades, $schedule): array {
+                $emailPrefix = Str::before($row['student']->email ?? '', '@');
+                preg_match('/[0-9]+/', $emailPrefix, $matches);
+                $row['nim'] = $matches[0] ?? null;
                 $row['estimated_grade'] = $row['final'] === null
                     ? null
                     : $registrationGrades->letter($row['final'], $schedule);
 
                 return $row;
-            }),
+            })->sortBy(fn (array $row): array => [$row['nim'] === null, $row['nim']]),
         ];
     }
 
