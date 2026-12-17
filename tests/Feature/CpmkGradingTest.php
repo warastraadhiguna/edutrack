@@ -331,7 +331,7 @@ class CpmkGradingTest extends TestCase
             ->set('scheduleId', $schedule->id)
             ->assertSeeHtml('<td class="p-2 tabular-nums">672025001</td>')
             ->assertSee('Salin NIM dan nilai CPMKTC6132')
-            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows.'26.4')).'"')
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows.'82.5')).'"')
             ->assertSeeHtml('<strong>26,40</strong>')
             ->assertSeeHtml('<td class="p-2 font-medium">A</td>')
             ->assertSee('Dosen 19,20 · Asisten 7,20')

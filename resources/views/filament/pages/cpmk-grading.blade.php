@@ -159,10 +159,10 @@
                                 @foreach ($plan->outcomes as $outcome)
                                     @php
                                         $clipboardRows = $recap->map(function (array $row) use ($outcome): string {
-                                            $points = $row['weighted_outcomes'][$outcome['code']]['combined'];
-                                            $score = $points === null ? '' : rtrim(rtrim(number_format($points, 2, '.', ''), '0'), '.');
+                                            $score = $row['outcomes'][$outcome['code']]['combined'];
+                                            $formattedScore = $score === null ? '' : rtrim(rtrim(number_format($score, 2, '.', ''), '0'), '.');
 
-                                            return $row['nim']."\t".$score;
+                                            return $row['nim']."\t".$formattedScore;
                                         });
                                         $clipboardText = $clipboardRows->prepend("NIM\tNilaiCPMK")->implode("\n");
                                     @endphp
@@ -173,8 +173,8 @@
                                                 icon="heroicon-o-clipboard-document"
                                                 size="sm"
                                                 color="gray"
-                                                :label="'Salin NIM dan nilai '.$outcome['code']"
-                                                :tooltip="'Salin NIM dan nilai '.$outcome['code']"
+                                                :label="'Salin NIM dan nilai '.$outcome['code'].' (0–100)'"
+                                                :tooltip="'Salin NIM dan nilai '.$outcome['code'].' (0–100)'"
                                                 :data-cpmk-clipboard="json_encode($clipboardText, JSON_THROW_ON_ERROR)"
                                                 x-on:click="copyCpmk($el.dataset.cpmkClipboard)"
                                             />
