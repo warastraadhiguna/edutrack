@@ -283,10 +283,13 @@ class CpmkGradingTest extends TestCase
             }
         }
 
+        $clipboardRows = "NIM\tNilaiCPMK\n672025001\t";
+
         Livewire::test(CpmkGrading::class)
             ->set('scheduleId', $schedule->id)
             ->set('studentId', $student->id)
             ->assertSee('Rekap nilai CPMK')
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows)).'"')
             ->assertDontSee('Atur CPMK')
             ->set('grades', $assistantMarks)
             ->call('saveGrades')
@@ -318,6 +321,9 @@ class CpmkGradingTest extends TestCase
 
         Livewire::test(CpmkGrading::class)
             ->set('scheduleId', $schedule->id)
+            ->assertSeeHtml('<td class="p-2 tabular-nums">672025001</td>')
+            ->assertSee('Salin NIM dan nilai CPMKTC6132')
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows.'26,4')).'"')
             ->assertSeeHtml('<strong>26,40</strong>')
             ->assertSee('Dosen 19,20 · Asisten 7,20')
             ->assertSee('81,40');
