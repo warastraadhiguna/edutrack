@@ -134,6 +134,7 @@ class CpmkGradingTest extends TestCase
             ->assertSee('Pratinjau dihitung dari poin tugas terkait')
             ->assertSeeHtmlInOrder(['<td class="p-2 tabular-nums">672025001</td>', '<td class="p-2 tabular-nums">672025002</td>'])
             ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode("NIM\tNilaiCPMK\n672025001\t85.8\n672025002\t")).'"')
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode("NIM\tGrade\n672025001\tA\n672025002\t")).'"')
             ->mountAction('copyClassTaskScores')
             ->assertActionDataSet(['component' => 'both', 'mode' => 'points'])
             ->callMountedAction()
@@ -334,6 +335,8 @@ class CpmkGradingTest extends TestCase
             ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows.'82.5')).'"')
             ->assertSeeHtml('<strong>26,40</strong>')
             ->assertSeeHtml('<td class="p-2 font-medium">A</td>')
+            ->assertSee('Salin NIM dan perkiraan grade')
+            ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode("NIM\tGrade\n672025001\tA")).'"')
             ->assertSee('Dosen 19,20 · Asisten 7,20')
             ->assertSee('81,40');
 

@@ -142,12 +142,12 @@
                     </p>
                 @endif
                 <div class="overflow-x-auto" x-data="{
-                    async copyCpmk(payload) {
+                    async copyRecap(payload, label) {
                         try {
                             await navigator.clipboard.writeText(JSON.parse(payload))
-                            new FilamentNotification().title('Nilai CPMK disalin').success().send()
+                            new FilamentNotification().title(label + ' disalin').success().send()
                         } catch {
-                            new FilamentNotification().title('Nilai CPMK gagal disalin').danger().send()
+                            new FilamentNotification().title(label + ' gagal disalin').danger().send()
                         }
                     },
                 }">
@@ -176,13 +176,32 @@
                                                 :label="'Salin NIM dan nilai '.$outcome['code'].' (0–100)'"
                                                 :tooltip="'Salin NIM dan nilai '.$outcome['code'].' (0–100)'"
                                                 :data-cpmk-clipboard="json_encode($clipboardText, JSON_THROW_ON_ERROR)"
-                                                x-on:click="copyCpmk($el.dataset.cpmkClipboard)"
+                                                x-on:click="copyRecap($el.dataset.cpmkClipboard, 'Nilai CPMK')"
                                             />
                                         </div>
                                     </th>
                                 @endforeach
                                 <th scope="col" class="p-2">Nilai akhir</th>
-                                <th scope="col" class="p-2 whitespace-nowrap">Perkiraan grade</th>
+                                @php
+                                    $gradeClipboard = $recap
+                                        ->map(fn (array $row): string => $row['nim']."\t".($row['estimated_grade'] ?? ''))
+                                        ->prepend("NIM\tGrade")
+                                        ->implode("\n");
+                                @endphp
+                                <th scope="col" class="p-2">
+                                    <div class="flex items-center gap-2 whitespace-nowrap">
+                                        Perkiraan grade
+                                        <x-filament::icon-button
+                                            icon="heroicon-o-clipboard-document"
+                                            size="sm"
+                                            color="gray"
+                                            label="Salin NIM dan perkiraan grade"
+                                            tooltip="Salin NIM dan perkiraan grade"
+                                            :data-cpmk-clipboard="json_encode($gradeClipboard, JSON_THROW_ON_ERROR)"
+                                            x-on:click="copyRecap($el.dataset.cpmkClipboard, 'Perkiraan grade')"
+                                        />
+                                    </div>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
