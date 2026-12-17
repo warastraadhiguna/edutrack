@@ -253,6 +253,10 @@ class CpmkGradingTest extends TestCase
     public function test_admin_grades_both_components_without_an_assignment_and_recap_distinguishes_zero_from_missing(): void
     {
         $schedule = $this->schedule();
+        $schedule->update(['grade_reference' => [
+            ['grade' => 'A', 'minimum' => 81.4],
+            ['grade' => 'E', 'minimum' => 0],
+        ]]);
         $superadmin = User::query()->findOrFail(1);
         $admin = User::factory()->create(['role_id' => 2]);
         $student = User::factory()->create(['role_id' => 3, 'email' => '672025001@student.uksw.edu']);
@@ -289,6 +293,8 @@ class CpmkGradingTest extends TestCase
             ->set('scheduleId', $schedule->id)
             ->set('studentId', $student->id)
             ->assertSee('Rekap nilai CPMK')
+            ->assertSee('Perkiraan grade')
+            ->assertSeeHtml('<td class="p-2 font-medium">—</td>')
             ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows)).'"')
             ->assertDontSee('Atur CPMK')
             ->set('grades', $assistantMarks)
@@ -325,6 +331,7 @@ class CpmkGradingTest extends TestCase
             ->assertSee('Salin NIM dan nilai CPMKTC6132')
             ->assertSeeHtml('data-cpmk-clipboard="'.e(json_encode($clipboardRows.'26,4')).'"')
             ->assertSeeHtml('<strong>26,40</strong>')
+            ->assertSeeHtml('<td class="p-2 font-medium">A</td>')
             ->assertSee('Dosen 19,20 · Asisten 7,20')
             ->assertSee('81,40');
 

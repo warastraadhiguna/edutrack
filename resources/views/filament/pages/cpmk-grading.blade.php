@@ -188,6 +188,7 @@
                                     </th>
                                 @endforeach
                                 <th scope="col" class="p-2">Nilai akhir</th>
+                                <th scope="col" class="p-2 whitespace-nowrap">Perkiraan grade</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -209,6 +210,7 @@
                                             <div class="text-xs text-gray-600 dark:text-gray-400">Pratinjau</div>
                                         @endif
                                     </td>
+                                    <td class="p-2 font-medium">{{ $row['estimated_grade'] ?? '—' }}</td>
                                 </tr>
                             @endforeach
                         </tbody>

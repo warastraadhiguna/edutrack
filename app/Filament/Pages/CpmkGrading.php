@@ -10,6 +10,7 @@ use App\Services\CpmkExportService;
 use App\Services\CpmkGradingService;
 use App\Services\CpmkPboTemplate;
 use App\Services\CpmkTaskMapping;
+use App\Services\RegistrationGradeService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -299,7 +300,10 @@ class CpmkGrading extends Page
     {
         $user = auth()->user();
         $grading = app(CpmkGradingService::class);
-        $plan = $this->schedule?->cpmkPlan;
+        $schedule = $this->schedule;
+        $plan = $schedule?->cpmkPlan;
+        $registrationGrades = app(RegistrationGradeService::class);
+        $recap = $plan ? $grading->recap($plan, includeTaskPreview: true) : collect();
 
         return [
             'schedules' => $grading->schedules($user)->with(['subject', 'period'])->latest('id')->get(),
@@ -308,7 +312,13 @@ class CpmkGrading extends Page
             'tasks' => $plan ? Task::query()->where('schedule_id', $plan->schedule_id)->pluck('name', 'id') : collect(),
             'components' => CpmkGradingService::COMPONENTS,
             'canConfigure' => $grading->isSuperadmin($user),
-            'recap' => $plan ? $grading->recap($plan, includeTaskPreview: true) : collect(),
+            'recap' => $recap->map(function (array $row) use ($registrationGrades, $schedule): array {
+                $row['estimated_grade'] = $row['final'] === null
+                    ? null
+                    : $registrationGrades->letter($row['final'], $schedule);
+
+                return $row;
+            }),
         ];
     }
 
