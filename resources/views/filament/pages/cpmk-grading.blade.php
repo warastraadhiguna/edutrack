@@ -158,9 +158,9 @@
                                 <th scope="col" class="p-2">Mahasiswa</th>
                                 @foreach ($plan->outcomes as $outcome)
                                     @php
-                                        $clipboardRows = $recap->map(function (array $row) use ($outcome, $formatPoints): string {
-                                            $points = $formatPoints($row['weighted_outcomes'][$outcome['code']]['combined']);
-                                            $score = $points === null ? '' : rtrim(rtrim($points, '0'), ',');
+                                        $clipboardRows = $recap->map(function (array $row) use ($outcome): string {
+                                            $points = $row['weighted_outcomes'][$outcome['code']]['combined'];
+                                            $score = $points === null ? '' : rtrim(rtrim(number_format($points, 2, '.', ''), '0'), '.');
 
                                             return $row['nim']."\t".$score;
                                         });
